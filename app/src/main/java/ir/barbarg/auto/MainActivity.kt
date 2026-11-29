@@ -3,6 +3,7 @@ package ir.barbarg.auto
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -201,6 +202,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private inner class UtcmsBridge {
+        @JavascriptInterface
+        fun openOfficialBarbarg() {
+            runOnUiThread {
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage("com.transport")
+                    if (launch == null) {
+                        notifyPage(false, "اپلیکیشن رسمی باربرگ نصب نیست یا قابل اجرا نیست.")
+                    } else {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
+                        notifyPage(true, "اپلیکیشن رسمی باربرگ باز شد. ورود و صدور را در همان برنامه انجام دهید.")
+                    }
+                } catch (e: Exception) {
+                    notifyPage(false, "بازکردن اپلیکیشن رسمی ناموفق بود: " + (e.message ?: ""))
+                }
+            }
+        }
+
         @JavascriptInterface
         fun saveLocalRecord(type: String, key: String, json: String): Boolean {
             return try {
