@@ -226,31 +226,34 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openOfficialBarbarg() {
             runOnUiThread {
-                val packageName = "com.transport"
                 try {
-                    // APK 1.3.8 inspection identified SplashActivity as the exported
-                    // launcher entry point. Start it explicitly; this does not depend
-                    // on PackageManager's launcher-intent visibility lookup.
-                    val launchIntent = Intent().setClassName(
-                        packageName,
-                        "com.transport.SplashActivity"
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launchIntent)
-                    notifyPage(true, "اپلیکیشن رسمی باربرگ در حال بازشدن است.")
-                } catch (e: android.content.ActivityNotFoundException) {
-                    try {
-                        // Compatibility fallback for builds that expose MainActivity only.
-                        val fallback = Intent().setClassName(
-                            packageName,
-                            "com.transport.MainActivity"
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(fallback)
-                        notifyPage(true, "اپلیکیشن رسمی باربرگ در حال بازشدن است.")
-                    } catch (fallbackError: Exception) {
-                        notifyPage(false, "برنامه با بسته com.transport نصب نیست یا نام صفحه شروع آن متفاوت است: " + (fallbackError.message ?: ""))
+                    // Prefer the package verified from the supplied official APK.
+                    // If the device has a differently branded/packaged release, discover
+                    // its launcher by the visible app label rather than guessing classes.
+                    val preferred = packageManager.getLaunchIntentForPackage("com.transport")
+                    val launchIntent = preferred ?: packageManager.queryIntentActivities(
+                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+                    ).firstOrNull { resolveInfo ->
+                        val label = resolveInfo.loadLabel(packageManager)?.toString()?.lowercase() ?: ""
+                        label.contains("باربرگ") || label.contains("baarbarg") || label.contains("barbarg")
+                    }?.let { resolveInfo ->
+                        Intent(Intent.ACTION_MAIN)
+                            .addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setClassName(
+                                resolveInfo.activityInfo.packageName,
+                                resolveInfo.activityInfo.name
+                            )
                     }
+
+                    if (launchIntent == null) {
+                        notifyPage(false, "برنامه باربرگ در فهرست برنامه‌های نصب‌شده پیدا نشد. نسخه و نام بسته برنامه نصب‌شده با فایل رسمی بررسی‌شده متفاوت است.")
+                        return@runOnUiThread
+                    }
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launchIntent)
+                    notifyPage(true, "اپلیکیشن باربرگ در حال بازشدن است.")
                 } catch (e: SecurityException) {
-                    notifyPage(false, "اجازه اجرای اپلیکیشن رسمی باربرگ وجود ندارد.")
+                    notifyPage(false, "اجازه اجرای اپلیکیشن باربرگ وجود ندارد.")
                 } catch (e: Exception) {
                     notifyPage(false, "بازکردن باربرگ ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
                 }
