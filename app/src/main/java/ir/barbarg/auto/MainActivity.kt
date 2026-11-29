@@ -228,21 +228,19 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val packageName = "com.transport"
                 try {
-                    // In the supplied official APK, SplashActivity is the launcher
-                    // but MainActivity is explicitly exported. Launch that exported
-                    // component directly; do not rely on an implicit LAUNCHER query.
-                    val intent = Intent().setClassName(
-                        packageName,
-                        "com.transport.MainActivity"
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
+                    // Resolve the installed official app's actual launcher activity.
+                    // Do not hard-code MainActivity: official releases may use SplashActivity
+                    // or rename their launcher component.
+                    val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                    if (launchIntent == null) {
+                        notifyPage(false, "اپلیکیشن رسمی باربرگ با بسته com.transport نصب نیست یا صفحه شروع آن در دسترس نیست.")
+                        return@runOnUiThread
+                    }
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launchIntent)
                     notifyPage(true, "اپلیکیشن رسمی باربرگ در حال بازشدن است.")
-                } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-                    notifyPage(false, "اپلیکیشن رسمی باربرگ با بسته com.transport نصب نیست.")
-                } catch (e: android.content.ActivityNotFoundException) {
-                    notifyPage(false, "صفحه اصلی com.transport.MainActivity پیدا نشد. نسخه نصب‌شده با APK بررسی‌شده متفاوت است.")
                 } catch (e: SecurityException) {
-                    notifyPage(false, "اجازه اجرای صفحه اصلی اپلیکیشن رسمی وجود ندارد.")
+                    notifyPage(false, "اجازه اجرای اپلیکیشن رسمی باربرگ وجود ندارد.")
                 } catch (e: Exception) {
                     notifyPage(false, "بازکردن باربرگ ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
                 }
