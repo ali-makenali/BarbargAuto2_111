@@ -206,26 +206,45 @@ class MainActivity : AppCompatActivity() {
         fun openOfficialBarbarg() {
             runOnUiThread {
                 val packageName = "com.transport"
-                try {
-                    if (android.os.Build.VERSION.SDK_INT >= 33) {
-                        packageManager.getLaunchIntentSenderForPackage(packageName)
-                            .sendIntent(this@MainActivity, 0, null, null, null)
-                    } else {
-                        val launch = packageManager.getLaunchIntentForPackage(packageName)
-                            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                                .setPackage(packageName)
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(launch)
+                val launchCandidates = listOf(
+                    "$packageName.SplashActivity",
+                    "$packageName.MainActivity"
+                )
+                var launched = false
+                var lastError: Exception? = null
+
+                // Try the concrete launcher activities observed in the official APK.
+                for (activityName in launchCandidates) {
+                    try {
+                        val intent = Intent().setClassName(packageName, activityName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        launched = true
+                        break
+                    } catch (e: Exception) {
+                        lastError = e
                     }
+                }
+
+                // Fallback to Android's package launcher resolution.
+                if (!launched) {
+                    try {
+                        val intent = Intent(Intent.ACTION_MAIN)
+                            .addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setPackage(packageName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        launched = true
+                    } catch (e: Exception) {
+                        lastError = e
+                    }
+                }
+
+                if (launched) {
                     notifyPage(true, "اپلیکیشن رسمی باربرگ در حال بازشدن است.")
-                } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-                    notifyPage(false, "اپلیکیشن رسمی باربرگ نصب نیست.")
-                } catch (e: android.content.ActivityNotFoundException) {
-                    notifyPage(false, "صفحه شروع اپلیکیشن رسمی پیدا نشد.")
-                } catch (e: android.content.IntentSender.SendIntentException) {
-                    notifyPage(false, "اجرای اپلیکیشن رسمی ناموفق بود.")
-                } catch (e: Exception) {
-                    notifyPage(false, "بازکردن اپلیکیشن رسمی ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
+                } else {
+                    val detail = lastError?.message ?: "فعالیت شروع برنامه پیدا نشد"
+                    notifyPage(false, "اجرای باربرگ ناموفق بود. بررسی کنید نسخه رسمی نصب باشد. جزئیات: " + detail)
                 }
             }
         }
