@@ -205,17 +205,26 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openOfficialBarbarg() {
             runOnUiThread {
+                val packageName = "com.transport"
                 try {
-                    val launch = packageManager.getLaunchIntentForPackage("com.transport")
-                    if (launch == null) {
-                        notifyPage(false, "اپلیکیشن رسمی باربرگ نصب نیست یا قابل اجرا نیست.")
-                    } else {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(launch)
-                        notifyPage(true, "اپلیکیشن رسمی باربرگ باز شد. ورود و صدور را در همان برنامه انجام دهید.")
+                    // Prefer the package launch intent. Some Android builds return null
+                    // for getLaunchIntentForPackage even when the launcher activity exists.
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)
+                        ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setPackage(packageName)
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (launch.resolveActivity(packageManager) == null) {
+                        notifyPage(false, "اپلیکیشن رسمی باربرگ با بسته com.transport پیدا نشد. نصب بودن نسخه رسمی را بررسی کنید.")
+                        return@runOnUiThread
                     }
+                    startActivity(launch)
+                    notifyPage(true, "در حال بازکردن اپلیکیشن رسمی باربرگ…")
+                } catch (e: android.content.ActivityNotFoundException) {
+                    notifyPage(false, "صفحه شروع اپلیکیشن رسمی پیدا نشد.")
+                } catch (e: SecurityException) {
+                    notifyPage(false, "اندروید اجازه اجرای اپلیکیشن رسمی را نداد.")
                 } catch (e: Exception) {
-                    notifyPage(false, "بازکردن اپلیکیشن رسمی ناموفق بود: " + (e.message ?: ""))
+                    notifyPage(false, "بازکردن اپلیکیشن رسمی ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
                 }
             }
         }
