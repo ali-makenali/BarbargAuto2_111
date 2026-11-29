@@ -26,7 +26,8 @@ class UtcmsApi {
 
         private val freighterMethods = setOf(
             "WS39_RegUserGenerateOTP",
-            "WS40_RegUserAuthenticateOTP"
+            "WS40_RegUserAuthenticateOTP",
+            "WS21_GetRegisterUserInfo"
         )
         private val bolMethods = setOf(
             "WS01_InsertBOL",
@@ -120,6 +121,25 @@ class UtcmsApi {
             .put("IDNo", idNo)
             .put("OTPCode", otpNumber)
         return call("WS40_RegUserAuthenticateOTP", account, body)
+    }
+
+    /** WS21: confirms the authenticated national-code/mobile pair and returns the registered role. */
+    suspend fun getRegisterUserInfo(
+        account: Account,
+        nationalCode: String,
+        mobile: String
+    ): ApiResult {
+        if (!isValidNationalCode(nationalCode)) {
+            return reject(account, "کد ملی راننده باید ۱۰ رقم معتبر باشد")
+        }
+        val mobileNumber = mobile.toLongOrNull()
+        if (mobile.length != 11 || !mobile.startsWith("09") || mobileNumber == null) {
+            return reject(account, "شماره موبایل ثبت‌شده معتبر نیست")
+        }
+        val body = JSONObject()
+            .put("NaCode", nationalCode)
+            .put("MobileNo", mobileNumber)
+        return call("WS21_GetRegisterUserInfo", account, body)
     }
 
     /**
