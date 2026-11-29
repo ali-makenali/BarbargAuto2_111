@@ -207,22 +207,23 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val packageName = "com.transport"
                 try {
-                    // Prefer the package launch intent. Some Android builds return null
-                    // for getLaunchIntentForPackage even when the launcher activity exists.
-                    val launch = packageManager.getLaunchIntentForPackage(packageName)
-                        ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setPackage(packageName)
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    if (launch.resolveActivity(packageManager) == null) {
-                        notifyPage(false, "اپلیکیشن رسمی باربرگ با بسته com.transport پیدا نشد. نصب بودن نسخه رسمی را بررسی کنید.")
-                        return@runOnUiThread
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        packageManager.getLaunchIntentSenderForPackage(packageName)
+                            .sendIntent(this@MainActivity, 0, null, null, null)
+                    } else {
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                .setPackage(packageName)
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launch)
                     }
-                    startActivity(launch)
-                    notifyPage(true, "در حال بازکردن اپلیکیشن رسمی باربرگ…")
+                    notifyPage(true, "اپلیکیشن رسمی باربرگ در حال بازشدن است.")
+                } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+                    notifyPage(false, "اپلیکیشن رسمی باربرگ نصب نیست.")
                 } catch (e: android.content.ActivityNotFoundException) {
                     notifyPage(false, "صفحه شروع اپلیکیشن رسمی پیدا نشد.")
-                } catch (e: SecurityException) {
-                    notifyPage(false, "اندروید اجازه اجرای اپلیکیشن رسمی را نداد.")
+                } catch (e: android.content.IntentSender.SendIntentException) {
+                    notifyPage(false, "اجرای اپلیکیشن رسمی ناموفق بود.")
                 } catch (e: Exception) {
                     notifyPage(false, "بازکردن اپلیکیشن رسمی ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
                 }
