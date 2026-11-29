@@ -163,16 +163,37 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     val result = api.authenticateOtp(UtcmsApi.Account(companyCode, servicePassword.copyOf()), pendingIdNo, otp)
                     if (result.success) {
-                        localDb.saveVerifiedProfile(loginNationalCode, loginAccountType, loginMobile)
-                        dlg.dismiss()
-                        serviceAuthenticated = true
-                        syncExistingLocalData()
-                        val queued = pendingBolJson
-                        pendingBolJson = null
-                        (dashboard?.let { UtcmsBridge() })?.loadRequiredBaseInfo()
-                        if (queued != null) (dashboard?.let { UtcmsBridge() })?.submitBol(queued)
-                    }
-                    else {
+                        // WS40 completes OTP registration; WS21 confirms the registered
+                        // national-code/mobile pair and the account role before issuance.
+                        val profile = api.getRegisterUserInfo(
+                            UtcmsApi.Account(companyCode, servicePassword.copyOf()),
+                            loginNationalCode,
+                            loginMobile
+                        )
+                        val profileObject = profile.payload ?: try {
+                            profile.value?.let { JSONObject(it) }
+                        } catch (_: Exception) { null }
+                        val registerInfo = profileObject?.optJSONObject("RegisterInfoCnt") ?: profileObject
+                        val userType = registerInfo?.optInt("UserType", -1) ?: -1
+                        val returnedId = registerInfo?.optInt("IDNo", pendingIdNo) ?: pendingIdNo
+                        if (profile.success && returnedId > 0 && userType in 2..3) {
+                            localDb.saveVerifiedProfile(loginNationalCode, loginAccountType, loginMobile)
+                            dlg.dismiss()
+                            serviceAuthenticated = true
+                            syncExistingLocalData()
+                            val queued = pendingBolJson
+                            pendingBolJson = null
+                            (dashboard?.let { UtcmsBridge() })?.loadRequiredBaseInfo()
+                            if (queued != null) (dashboard?.let { UtcmsBridge() })?.submitBol(queued)
+                        } else {
+                            dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                            help.text = if (!profile.success) {
+                                profile.errorMessage ?: "تأیید اطلاعات راننده در UTCMS ناموفق بود."
+                            } else {
+                                "این کد ملی و شماره همراه در UTCMS به‌عنوان راننده ثبت نشده‌اند."
+                            }
+                        }
+                    } else {
                         dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
                         help.text = result.errorMessage ?: ("احراز هویت ناموفق بود: " + (result.value ?: ""))
                     }
