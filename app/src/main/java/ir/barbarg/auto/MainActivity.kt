@@ -228,17 +228,27 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val packageName = "com.transport"
                 try {
-                    // Resolve the installed official app's actual launcher activity.
-                    // Do not hard-code MainActivity: official releases may use SplashActivity
-                    // or rename their launcher component.
-                    val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                    if (launchIntent == null) {
-                        notifyPage(false, "اپلیکیشن رسمی باربرگ با بسته com.transport نصب نیست یا صفحه شروع آن در دسترس نیست.")
-                        return@runOnUiThread
-                    }
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // APK 1.3.8 inspection identified SplashActivity as the exported
+                    // launcher entry point. Start it explicitly; this does not depend
+                    // on PackageManager's launcher-intent visibility lookup.
+                    val launchIntent = Intent().setClassName(
+                        packageName,
+                        "com.transport.SplashActivity"
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(launchIntent)
                     notifyPage(true, "اپلیکیشن رسمی باربرگ در حال بازشدن است.")
+                } catch (e: android.content.ActivityNotFoundException) {
+                    try {
+                        // Compatibility fallback for builds that expose MainActivity only.
+                        val fallback = Intent().setClassName(
+                            packageName,
+                            "com.transport.MainActivity"
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(fallback)
+                        notifyPage(true, "اپلیکیشن رسمی باربرگ در حال بازشدن است.")
+                    } catch (fallbackError: Exception) {
+                        notifyPage(false, "برنامه با بسته com.transport نصب نیست یا نام صفحه شروع آن متفاوت است: " + (fallbackError.message ?: ""))
+                    }
                 } catch (e: SecurityException) {
                     notifyPage(false, "اجازه اجرای اپلیکیشن رسمی باربرگ وجود ندارد.")
                 } catch (e: Exception) {
