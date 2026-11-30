@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
+from secrets import compare_digest
 from datetime import datetime
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
@@ -10,6 +13,7 @@ from .database import Base, engine, get_db
 from .models import CargoLoad, Driver, Issuance, RuntimeSetting, Vehicle
 from .security import require_admin
 from .engine import run_due_loads
+from .telegram import send_telegram_reply
 
 scheduler = BackgroundScheduler(timezone="Asia/Tehran")
 
@@ -158,3 +162,47 @@ def resume_scheduler(db: Session = Depends(get_db)):
     if scheduler.running: scheduler.resume()
     db.merge(RuntimeSetting(key="scheduler_paused", value="false")); db.commit()
     return {"paused": False}
+
+
+@app.get("/ui")
+def dashboard_ui():
+    return FileResponse(Path(__file__).parent / "static" / "dashboard.html")
+
+@app.post("/telegram/webhook")
+async def telegram_webhook(request: Request):
+    secret = settings.telegram_webhook_secret
+    supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not secret or not compare_digest(secret, supplied):
+        raise HTTPException(status_code=403, detail="forbidden")
+    update = await request.json()
+    message = update.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = str(chat.get("id", ""))
+    if not settings.telegram_chat_id or chat_id != settings.telegram_chat_id:
+        return {"ok": True}
+    command = (message.get("text") or "").strip().split(" ", 1)[0].lower()
+    if command == "/status":
+        db = next(get_db())
+        try:
+            drivers = db.scalar(select(func.count()).select_from(Driver)) or 0
+            vehicles = db.scalar(select(func.count()).select_from(Vehicle)) or 0
+            loads = db.scalar(select(func.count()).select_from(CargoLoad)) or 0
+            simulated = db.scalar(select(func.count()).select_from(Issuance).where(Issuance.status == "SIMULATED")) or 0
+            reply = f"وضعیت باربرگ آزمایشی\nراننده: {drivers}\nخودرو: {vehicles}\nبار: {loads}\nشبیه‌سازی: {simulated}\nحالت: {settings.issuance_mode}"
+        finally:
+            db.close()
+    elif command == "/pause":
+        if scheduler.running:
+            scheduler.pause()
+        reply = "زمان‌بندی متوقف شد."
+    elif command == "/resume":
+        if scheduler.running:
+            scheduler.resume()
+        reply = "زمان‌بندی ادامه یافت."
+    elif command == "/run":
+        result = run_due_loads()
+        reply = f"اجرای آزمایشی تمام شد: {result}"
+    else:
+        reply = "دستورات: /status ، /pause ، /resume ، /run (فقط آزمایشی)"
+    await send_telegram_reply(chat_id, reply)
+    return {"ok": True}
