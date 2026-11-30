@@ -146,7 +146,7 @@ class MainActivity : AppCompatActivity() {
         web.stopLoading()
         web.loadUrl("about:blank")
         web.destroy()
-        setContentView(dashboard)
+        dashboard?.let { setContentView(it) }
         notifyPage(
             false,
             "صفحه رسمی باربرگ بسته شد. ورود و کپچا در خود سامانه انجام می‌شود؛ اما اتصال نشست وب به API صدور در این نسخه هنوز پیاده‌سازی و تأیید نشده است."
