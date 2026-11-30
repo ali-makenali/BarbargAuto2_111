@@ -8,12 +8,14 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Bundle
+import android.net.Uri
 import android.text.InputType
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.ArrayAdapter
@@ -42,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private var servicePassword = charArrayOf()
     private var pendingIdNo = 0
     private var dashboard: WebView? = null
+    private var officialPortal: WebView? = null
     private var lastTraceCode = ""
     private var serviceAuthenticated = false
     private var pendingBolJson: String? = null
@@ -57,6 +60,10 @@ class MainActivity : AppCompatActivity() {
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (officialPortal != null) {
+                    closeOfficialPortal()
+                    return
+                }
                 val web = dashboard
                 if (web != null && web.canGoBack()) web.goBack() else finish()
             }
@@ -203,6 +210,94 @@ class MainActivity : AppCompatActivity() {
         dlg.show()
     }
 
+    /**
+     * Opens the official Barname login in an embedded, isolated WebView.
+     * The driver enters credentials and any CAPTCHA directly on the official
+     * site. Credentials are never read by this app or forwarded to SIPAAD APIs.
+     */
+    private fun openOfficialPortal() {
+        runOnUiThread {
+            if (officialPortal != null) return@runOnUiThread
+
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(android.graphics.Color.WHITE)
+            }
+            val toolbar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(12, 8, 12, 8)
+            }
+            val title = TextView(this).apply {
+                text = "ورود رسمی سامانه باربرگ"
+                textSize = 16f
+                setTextColor(android.graphics.Color.BLACK)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val back = Button(this).apply {
+                text = "بازگشت به برنامه"
+                setOnClickListener { closeOfficialPortal() }
+            }
+            toolbar.addView(title)
+            toolbar.addView(back)
+
+            val web = WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.setSupportMultipleWindows(false)
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                        val uri = Uri.parse(url)
+                        val host = uri.host.orEmpty().lowercase()
+                        // Keep the login flow inside the app only for the official UTCMS
+                        // domain. Unknown/external hosts are blocked rather than trusted.
+                        return uri.scheme != "https" ||
+                            !(host == "utcms.ir" || host.endsWith(".utcms.ir"))
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        val uri = Uri.parse(url)
+                        title.text = if (uri.path?.contains("Login", ignoreCase = true) == true) {
+                            "ورود رسمی باربرگ — تکمیل اطلاعات و کپچا"
+                        } else {
+                            "سامانه رسمی باربرگ — برای بازگشت دکمه را بزنید"
+                        }
+                    }
+                }
+            }
+
+            android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+            page.addView(toolbar, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            page.addView(web, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+            officialPortal = web
+            setContentView(page)
+            web.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
+        }
+    }
+
+    private fun closeOfficialPortal() {
+        val web = officialPortal ?: return
+        officialPortal = null
+        web.stopLoading()
+        web.loadUrl("about:blank")
+        web.destroy()
+        setContentView(dashboard)
+        notifyPage(
+            false,
+            "صفحه رسمی باربرگ بسته شد. ورود و کپچا در خود سامانه انجام می‌شود؛ اما اتصال نشست وب به API صدور در این نسخه هنوز پیاده‌سازی و تأیید نشده است."
+        )
+    }
+
     private fun openDashboard() {
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -225,39 +320,7 @@ class MainActivity : AppCompatActivity() {
     private inner class UtcmsBridge {
         @JavascriptInterface
         fun openOfficialBarbarg() {
-            runOnUiThread {
-                try {
-                    // Prefer the package verified from the supplied official APK.
-                    // If the device has a differently branded/packaged release, discover
-                    // its launcher by the visible app label rather than guessing classes.
-                    val preferred = packageManager.getLaunchIntentForPackage("com.transport")
-                    val launchIntent = preferred ?: packageManager.queryIntentActivities(
-                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-                    ).firstOrNull { resolveInfo ->
-                        val label = resolveInfo.loadLabel(packageManager)?.toString()?.lowercase() ?: ""
-                        label.contains("باربرگ") || label.contains("baarbarg") || label.contains("barbarg")
-                    }?.let { resolveInfo ->
-                        Intent(Intent.ACTION_MAIN)
-                            .addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setClassName(
-                                resolveInfo.activityInfo.packageName,
-                                resolveInfo.activityInfo.name
-                            )
-                    }
-
-                    if (launchIntent == null) {
-                        notifyPage(false, "برنامه باربرگ در فهرست برنامه‌های نصب‌شده پیدا نشد. نسخه و نام بسته برنامه نصب‌شده با فایل رسمی بررسی‌شده متفاوت است.")
-                        return@runOnUiThread
-                    }
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launchIntent)
-                    notifyPage(true, "اپلیکیشن باربرگ در حال بازشدن است.")
-                } catch (e: SecurityException) {
-                    notifyPage(false, "اجازه اجرای اپلیکیشن باربرگ وجود ندارد.")
-                } catch (e: Exception) {
-                    notifyPage(false, "بازکردن باربرگ ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
-                }
-            }
+            openOfficialPortal()
         }
 
         @JavascriptInterface
@@ -281,24 +344,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun connectService(nationalCode: String, mobile: String) {
             runOnUiThread {
-                if (nationalCode.isBlank() || mobile.isBlank()) {
-                    notifyPage(false, "ابتدا کد ملی و شماره همراه راننده را در بخش راننده ثبت کنید.")
+                if (nationalCode.isBlank()) {
+                    notifyPage(false, "ابتدا کد ملی راننده را در بخش راننده وارد کنید.")
                     return@runOnUiThread
                 }
-                if (serviceAuthenticated && localDb.isProfileVerified(nationalCode, mobile)) {
-                    loadRequiredBaseInfo()
-                    return@runOnUiThread
-                }
-                val credentials = credentialStore.load()
-                if (credentials == null) {
-                    serviceSetupUnavailable()
-                    return@runOnUiThread
-                }
-                // A locally cached profile is not proof of a current UTCMS session.
-                // Require OTP after every fresh app process; never bypass authentication
-                // merely because this driver was verified on an earlier installation session.
-                credentials.password.fill(0.toChar())
-                showLoginDialog(nationalCode, mobile)
+                // Authentication is performed by the official website WebView.
+                // Do not request OTP or substitute driver credentials for company API keys.
+                openOfficialPortal()
             }
         }
 
@@ -341,29 +393,11 @@ class MainActivity : AppCompatActivity() {
         fun issueBol(json: String) {
             runOnUiThread {
                 pendingBolJson = json
-                val bol = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
-                val national = bol.optString("DriverNationalCode")
-                val mobile = bol.optString("DriverMobile")
-                if (serviceAuthenticated) {
-                    val queued = pendingBolJson
-                    if (national.isNotBlank() && mobile.isNotBlank() &&
-                        localDb.isProfileVerified(national, mobile)) {
-                        pendingBolJson = null
-                        if (queued != null) submitBol(queued)
-                    } else {
-                        showLoginDialog(national, mobile)
-                    }
-                    return@runOnUiThread
-                }
-                val credentials = credentialStore.load()
-                if (credentials == null) {
-                    serviceSetupUnavailable()
-                    return@runOnUiThread
-                }
-                // Do not reuse a profile's historical verification as a live session.
-                // The driver must complete UTCMS OTP authentication before each new session.
-                credentials.password.fill(0.toChar())
-                showLoginDialog(national, mobile)
+                // Opening the portal is not equivalent to issuing a BOL. The current
+                // repository has no verified contract that accepts the portal session
+                // for WS01_InsertBOL, so never report a fabricated success or send the
+                // driver's website password to the company-credential API.
+                openOfficialPortal()
             }
         }
 
@@ -587,6 +621,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         servicePassword.fill(0.toChar())
         if (::localDb.isInitialized) localDb.close()
+        officialPortal?.stopLoading()
+        officialPortal?.destroy()
         dashboard?.stopLoading()
         dashboard?.removeJavascriptInterface("BarbargNative")
         dashboard?.destroy()
