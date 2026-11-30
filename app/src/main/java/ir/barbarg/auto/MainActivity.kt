@@ -1,7 +1,6 @@
 package ir.barbarg.auto
 
 import android.Manifest
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,12 +8,10 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Bundle
 import android.net.Uri
-import android.text.InputType
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.EditText
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -24,7 +21,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
-import ir.barbarg.auto.BuildConfig
 import ir.barbarg.auto.data.LocalDatabase
 import ir.barbarg.auto.data.SupabaseSession
 import ir.barbarg.auto.security.ServiceCredentialStore
@@ -37,12 +33,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var localDb: LocalDatabase
     private lateinit var supabaseSession: SupabaseSession
     private lateinit var credentialStore: ServiceCredentialStore
-    private var loginNationalCode = ""
-    private var loginMobile = ""
-    private var loginAccountType = "driver"
     private var companyCode = ""
     private var servicePassword = charArrayOf()
-    private var pendingIdNo = 0
     private var dashboard: WebView? = null
     private var officialPortal: WebView? = null
     private var lastTraceCode = ""
@@ -54,7 +46,6 @@ class MainActivity : AppCompatActivity() {
         localDb = LocalDatabase(this)
         supabaseSession = SupabaseSession(this)
         credentialStore = ServiceCredentialStore(this)
-        provisionServiceCredentials()
         lastTraceCode = localDb.latestIssuedTrace()
         // ورود به خود اپلیکیشن آزاد است؛ احراز هویت UTCMS فقط هنگام اولین عملیات صدور انجام می‌شود.
         openDashboard()
@@ -70,144 +61,8 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun provisionServiceCredentials(): Boolean {
-        val company = BuildConfig.UTCMS_COMPANY_CODE.trim()
-        val password = BuildConfig.UTCMS_SERVICE_PASSWORD.toCharArray()
-        if (company.isBlank() || password.isEmpty()) {
-            password.fill(0.toChar())
-            return false
-        }
-        return try {
-            if (!credentialStore.hasCredentials()) credentialStore.save(company, password)
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            password.fill(0.toChar())
-        }
-    }
-
     private fun serviceSetupUnavailable() {
         notifyPage(false, "اتصال به سامانه باربرگ در دسترس نیست. لطفاً بعداً دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.")
-    }
-
-    private fun showLoginDialog(prefillNational: String = "", prefillMobile: String = "") {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(42, 12, 42, 0) }
-        fun field(label: String, type: Int = InputType.TYPE_CLASS_TEXT) = EditText(this).apply {
-            hint = label
-            inputType = type
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            box.addView(this)
-        }
-        val national = field("کد ملی راننده", InputType.TYPE_CLASS_NUMBER).apply { setText(prefillNational) }
-        val mobile = field("شماره همراه ثبت‌شده در UTCMS", InputType.TYPE_CLASS_PHONE).apply { setText(prefillMobile) }
-        val help = TextView(this).apply { text = "برای احراز هویت، کد ملی و شماره همراه ثبت‌شده را وارد کنید."; setPadding(0, 16, 0, 0) }
-        box.addView(help)
-        val dlg = AlertDialog.Builder(this).setTitle("ورود و احراز هویت").setView(box)
-            .setCancelable(false)
-            .setPositiveButton("دریافت کد تأیید", null).create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val n = national.text.toString().trim()
-                val m = mobile.text.toString().trim()
-                if (n.isBlank() || m.isBlank()) {
-                    help.text = "کد ملی و شماره همراه الزامی است."
-                    return@setOnClickListener
-                }
-                val credentials = credentialStore.load()
-                if (credentials == null) {
-                    dlg.dismiss()
-                    serviceSetupUnavailable()
-                    return@setOnClickListener
-                }
-                loginAccountType = "driver"
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                help.text = "در حال درخواست کد یک‌بارمصرف از UTCMS…"
-                lifecycleScope.launch {
-                    val secret = credentials.password.copyOf()
-                    val result = api.generateOtp(UtcmsApi.Account(credentials.companyCode, secret.copyOf()), n, m)
-                    val nested = try { result.value?.let { JSONObject(it) } } catch (_: Exception) { null }
-                    val id = result.payload?.optInt("IDNo", -1)?.takeIf { it > 0 }
-                        ?: nested?.optInt("IDNo", -1)?.takeIf { it > 0 }
-                        ?: result.value?.trim()?.toIntOrNull()
-                        ?: result.payload?.optString("d")?.toIntOrNull()
-                        ?: 0
-                    if (result.success && id > 0) {
-                        companyCode = credentials.companyCode
-                        servicePassword.fill(0.toChar())
-                        servicePassword = secret.copyOf()
-                        pendingIdNo = id
-                        loginNationalCode = n
-                        loginMobile = m
-                        secret.fill(0.toChar())
-                        credentials.password.fill(0.toChar())
-                        dlg.dismiss()
-                        showOtpDialog()
-                    } else {
-                        secret.fill(0.toChar())
-                        credentials.password.fill(0.toChar())
-                        dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                        help.text = result.errorMessage ?: ("پاسخ سرویس: " + (result.value ?: result.payload))
-                    }
-                }
-            }
-        }
-        dlg.show()
-    }
-
-    private fun showOtpDialog() {
-        val input = EditText(this).apply { hint = "کد یک‌بارمصرف ۴ رقمی"; inputType = InputType.TYPE_CLASS_NUMBER }
-        val help = TextView(this).apply { text = "کد ارسال‌شده به شماره ثبت‌شده در UTCMS را وارد کنید." }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(42, 8, 42, 0); addView(input); addView(help) }
-        val dlg = AlertDialog.Builder(this).setTitle("تأیید کد یک‌بارمصرف").setView(box).setCancelable(false)
-            .setNegativeButton("بازگشت") { _, _ -> showLoginDialog() }.setPositiveButton("تأیید و ورود", null).create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val otp = input.text.toString().trim()
-                if (otp.length != 4) { help.text = "کد باید دقیقاً ۴ رقم باشد."; return@setOnClickListener }
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                help.text = "در حال تأیید هویت در UTCMS…"
-                lifecycleScope.launch {
-                    val result = api.authenticateOtp(UtcmsApi.Account(companyCode, servicePassword.copyOf()), pendingIdNo, otp)
-                    if (result.success) {
-                        // WS40 completes OTP registration; WS21 confirms the registered
-                        // national-code/mobile pair and the account role before issuance.
-                        val profile = api.getRegisterUserInfo(
-                            UtcmsApi.Account(companyCode, servicePassword.copyOf()),
-                            loginNationalCode,
-                            loginMobile
-                        )
-                        val profileObject = profile.payload ?: try {
-                            profile.value?.let { JSONObject(it) }
-                        } catch (_: Exception) { null }
-                        val registerInfo = profileObject?.optJSONObject("RegisterInfoCnt") ?: profileObject
-                        val userType = registerInfo?.optInt("UserType", -1) ?: -1
-                        val returnedId = registerInfo?.optInt("IDNo", pendingIdNo) ?: pendingIdNo
-                        if (profile.success && returnedId > 0 && userType in 2..3) {
-                            localDb.saveVerifiedProfile(loginNationalCode, loginAccountType, loginMobile)
-                            dlg.dismiss()
-                            serviceAuthenticated = true
-                            syncExistingLocalData()
-                            val queued = pendingBolJson
-                            pendingBolJson = null
-                            (dashboard?.let { UtcmsBridge() })?.loadRequiredBaseInfo()
-                            if (queued != null) (dashboard?.let { UtcmsBridge() })?.submitBol(queued)
-                        } else {
-                            dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                            help.text = if (!profile.success) {
-                                profile.errorMessage ?: "تأیید اطلاعات راننده در UTCMS ناموفق بود."
-                            } else {
-                                "این کد ملی و شماره همراه در UTCMS به‌عنوان راننده ثبت نشده‌اند."
-                            }
-                        }
-                    } else {
-                        dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                        help.text = result.errorMessage ?: ("احراز هویت ناموفق بود: " + (result.value ?: ""))
-                    }
-                }
-            }
-        }
-        dlg.show()
     }
 
     /**
