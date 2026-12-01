@@ -67,13 +67,13 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val diagnostics = TextView(this).apply {
-                text = "پس از ورود و بازکردن صفحه صدور، گزینه «شناسایی فرم» را بزنید."
+                text = "در حال بارگذاری صفحه رسمی باربرگ… دکمه شناسایی پس از بارگذاری فعال می‌شود."
                 textSize = 11f
                 setTextColor(android.graphics.Color.DKGRAY)
                 setBackgroundColor(0xFFF1F5F5.toInt())
                 setPadding(12, 8, 12, 8)
                 setTextIsSelectable(true)
-                visibility = android.view.View.GONE
+                visibility = android.view.View.VISIBLE
             }
             val back = Button(this).apply {
                 text = "بازگشت"
@@ -81,7 +81,8 @@ class MainActivity : AppCompatActivity() {
             }
             var web: WebView? = null
             val inspect = Button(this).apply {
-                text = "شناسایی فرم"
+                text = "در انتظار بارگذاری"
+                isEnabled = false
                 setOnClickListener {
                     val script = """
                         (function() {
@@ -120,7 +121,7 @@ class MainActivity : AppCompatActivity() {
                           var controls = Array.from(document.querySelectorAll('button,input[type=submit],input[type=button]'))
                             .map(function(e) { return clean(e.innerText || e.value || e.getAttribute('aria-label')); })
                             .filter(Boolean);
-                          return JSON.stringify({title: document.title, url: safePath(location.href), forms: forms, fields: fields, buttons: controls});
+                          return JSON.stringify({title: document.title, url: safePath(location.href), readyState: document.readyState, forms: forms, fields: fields, buttons: controls});
                         })()
                     """.trimIndent()
                     web?.evaluateJavascript(script) { raw ->
@@ -145,13 +146,11 @@ class MainActivity : AppCompatActivity() {
                 settings.allowContentAccess = false
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                        val uri = Uri.parse(url)
-                        val host = uri.host.orEmpty().lowercase()
-                        // Keep the login flow inside the app only for the official UTCMS
-                        // domain. Unknown/external hosts are blocked rather than trusted.
-                        return uri.scheme != "https" ||
-                            !(host == "utcms.ir" || host.endsWith(".utcms.ir"))
+                    override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                        inspect.isEnabled = false
+                        inspect.text = "در حال بارگذاری…"
+                        diagnostics.text = "صفحه رسمی در حال بارگذاری است. پس از پایان بارگذاری، شناسایی فرم را بزنید."
+                        diagnostics.visibility = android.view.View.VISIBLE
                     }
 
                     override fun onPageFinished(view: WebView, url: String) {
@@ -161,7 +160,35 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             "سامانه رسمی باربرگ — برای بازگشت دکمه را بزنید"
                         }
+                        inspect.isEnabled = url.startsWith("https://") &&
+                            (uri.host.orEmpty().equals("utcms.ir", true) ||
+                             uri.host.orEmpty().lowercase().endsWith(".utcms.ir"))
+                        inspect.text = if (inspect.isEnabled) "شناسایی فرم" else "صفحه رسمی در دسترس نیست"
+                        diagnostics.text = "صفحه بارگذاری شد. پس از ورود راننده و بازکردن صفحه صدور، شناسایی فرم را بزنید."
                     }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        error: android.webkit.WebResourceError
+                    ) {
+                        if (request.isForMainFrame) {
+                            inspect.isEnabled = false
+                            inspect.text = "شناسایی غیرفعال"
+                            diagnostics.text = "بارگذاری صفحه ناموفق بود: " + error.description
+                            diagnostics.visibility = android.view.View.VISIBLE
+                        }
+                    }
+
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                        val uri = Uri.parse(url)
+                        val host = uri.host.orEmpty().lowercase()
+                        // Keep the login flow inside the app only for the official UTCMS
+                        // domain. Unknown/external hosts are blocked rather than trusted.
+                        return uri.scheme != "https" ||
+                            !(host == "utcms.ir" || host.endsWith(".utcms.ir"))
+                    }
+
                 }
             }
 
