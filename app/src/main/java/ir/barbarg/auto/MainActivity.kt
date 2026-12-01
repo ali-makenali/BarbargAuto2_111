@@ -146,7 +146,7 @@ class MainActivity : AppCompatActivity() {
                     val encodedDraft = JSONObject.quote(draft)
                     val script = """
                         (function() {
-                          const d = JSON.parse(\${encodedDraft});
+                          const d = JSON.parse(${encodedDraft});
                           const filled = [], manual = [];
                           const norm = s => String(s || '').replace(/\\s+/g,'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').toLowerCase();
                           function visible(e) { if(!e)return false; const s=getComputedStyle(e); return s.display!=='none' && s.visibility!=='hidden' && e.getClientRects().length>0; }
