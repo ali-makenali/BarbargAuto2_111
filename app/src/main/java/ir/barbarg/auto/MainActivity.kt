@@ -1,206 +1,307 @@
 package ir.barbarg.auto
 
-import android.Manifest
-import android.app.AlertDialog
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationManager
 import android.os.Bundle
-import android.text.InputType
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.EditText
+import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.Spinner
-import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
-import ir.barbarg.auto.BuildConfig
 import ir.barbarg.auto.data.LocalDatabase
 import ir.barbarg.auto.data.SupabaseSession
-import ir.barbarg.auto.security.ServiceCredentialStore
-import ir.barbarg.auto.net.UtcmsApi
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
-    private val api = UtcmsApi()
     private lateinit var localDb: LocalDatabase
     private lateinit var supabaseSession: SupabaseSession
-    private lateinit var credentialStore: ServiceCredentialStore
-    private var loginNationalCode = ""
-    private var loginMobile = ""
-    private var loginAccountType = "driver"
-    private var companyCode = ""
-    private var servicePassword = charArrayOf()
-    private var pendingIdNo = 0
     private var dashboard: WebView? = null
-    private var lastTraceCode = ""
-    private var serviceAuthenticated = false
+    private var officialPortal: WebView? = null
     private var pendingBolJson: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         localDb = LocalDatabase(this)
         supabaseSession = SupabaseSession(this)
-        credentialStore = ServiceCredentialStore(this)
-        provisionServiceCredentials()
-        lastTraceCode = localDb.latestIssuedTrace()
-        // ورود به خود اپلیکیشن آزاد است؛ احراز هویت UTCMS فقط هنگام اولین عملیات صدور انجام می‌شود.
+        // ورود به برنامه آزاد است؛ احراز هویت فقط در صفحه رسمی باربرگ انجام می‌شود.
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (officialPortal != null) {
+                    closeOfficialPortal()
+                    return
+                }
                 val web = dashboard
                 if (web != null && web.canGoBack()) web.goBack() else finish()
             }
         })
     }
 
-    private fun provisionServiceCredentials(): Boolean {
-        val company = BuildConfig.UTCMS_COMPANY_CODE.trim()
-        val password = BuildConfig.UTCMS_SERVICE_PASSWORD.toCharArray()
-        if (company.isBlank() || password.isEmpty()) {
-            password.fill(0.toChar())
-            return false
-        }
-        return try {
-            if (!credentialStore.hasCredentials()) credentialStore.save(company, password)
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            password.fill(0.toChar())
-        }
-    }
+    /**
+     * Opens the official Barname login in an embedded, isolated WebView.
+     * The driver enters credentials and any CAPTCHA directly on the official
+     * site. Credentials are never read by this app or forwarded to SIPAAD APIs.
+     */
+    private fun openOfficialPortal() {
+        runOnUiThread {
+            if (officialPortal != null) return@runOnUiThread
 
-    private fun serviceSetupUnavailable() {
-        notifyPage(false, "اتصال به سامانه باربرگ در دسترس نیست. لطفاً بعداً دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.")
-    }
-
-    private fun showLoginDialog(prefillNational: String = "", prefillMobile: String = "") {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(42, 12, 42, 0) }
-        fun field(label: String, type: Int = InputType.TYPE_CLASS_TEXT) = EditText(this).apply {
-            hint = label
-            inputType = type
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            box.addView(this)
-        }
-        val national = field("کد ملی راننده", InputType.TYPE_CLASS_NUMBER).apply { setText(prefillNational) }
-        val mobile = field("شماره همراه ثبت‌شده در UTCMS", InputType.TYPE_CLASS_PHONE).apply { setText(prefillMobile) }
-        val help = TextView(this).apply { text = "برای احراز هویت، کد ملی و شماره همراه ثبت‌شده را وارد کنید."; setPadding(0, 16, 0, 0) }
-        box.addView(help)
-        val dlg = AlertDialog.Builder(this).setTitle("ورود و احراز هویت").setView(box)
-            .setCancelable(false)
-            .setPositiveButton("دریافت کد تأیید", null).create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val n = national.text.toString().trim()
-                val m = mobile.text.toString().trim()
-                if (n.isBlank() || m.isBlank()) {
-                    help.text = "کد ملی و شماره همراه الزامی است."
-                    return@setOnClickListener
-                }
-                val credentials = credentialStore.load()
-                if (credentials == null) {
-                    dlg.dismiss()
-                    serviceSetupUnavailable()
-                    return@setOnClickListener
-                }
-                loginAccountType = "driver"
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                help.text = "در حال درخواست کد یک‌بارمصرف از UTCMS…"
-                lifecycleScope.launch {
-                    val secret = credentials.password.copyOf()
-                    val result = api.generateOtp(UtcmsApi.Account(credentials.companyCode, secret.copyOf()), n, m)
-                    val nested = try { result.value?.let { JSONObject(it) } } catch (_: Exception) { null }
-                    val id = result.payload?.optInt("IDNo", -1)?.takeIf { it > 0 }
-                        ?: nested?.optInt("IDNo", -1)?.takeIf { it > 0 }
-                        ?: result.value?.trim()?.toIntOrNull()
-                        ?: result.payload?.optString("d")?.toIntOrNull()
-                        ?: 0
-                    if (result.success && id > 0) {
-                        companyCode = credentials.companyCode
-                        servicePassword.fill(0.toChar())
-                        servicePassword = secret.copyOf()
-                        pendingIdNo = id
-                        loginNationalCode = n
-                        loginMobile = m
-                        secret.fill(0.toChar())
-                        credentials.password.fill(0.toChar())
-                        dlg.dismiss()
-                        showOtpDialog()
-                    } else {
-                        secret.fill(0.toChar())
-                        credentials.password.fill(0.toChar())
-                        dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                        help.text = result.errorMessage ?: ("پاسخ سرویس: " + (result.value ?: result.payload))
-                    }
-                }
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(android.graphics.Color.WHITE)
             }
-        }
-        dlg.show()
-    }
-
-    private fun showOtpDialog() {
-        val input = EditText(this).apply { hint = "کد یک‌بارمصرف ۴ رقمی"; inputType = InputType.TYPE_CLASS_NUMBER }
-        val help = TextView(this).apply { text = "کد ارسال‌شده به شماره ثبت‌شده در UTCMS را وارد کنید." }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(42, 8, 42, 0); addView(input); addView(help) }
-        val dlg = AlertDialog.Builder(this).setTitle("تأیید کد یک‌بارمصرف").setView(box).setCancelable(false)
-            .setNegativeButton("بازگشت") { _, _ -> showLoginDialog() }.setPositiveButton("تأیید و ورود", null).create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val otp = input.text.toString().trim()
-                if (otp.length != 4) { help.text = "کد باید دقیقاً ۴ رقم باشد."; return@setOnClickListener }
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
-                help.text = "در حال تأیید هویت در UTCMS…"
-                lifecycleScope.launch {
-                    val result = api.authenticateOtp(UtcmsApi.Account(companyCode, servicePassword.copyOf()), pendingIdNo, otp)
-                    if (result.success) {
-                        // WS40 completes OTP registration; WS21 confirms the registered
-                        // national-code/mobile pair and the account role before issuance.
-                        val profile = api.getRegisterUserInfo(
-                            UtcmsApi.Account(companyCode, servicePassword.copyOf()),
-                            loginNationalCode,
-                            loginMobile
-                        )
-                        val profileObject = profile.payload ?: try {
-                            profile.value?.let { JSONObject(it) }
+            val toolbar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(12, 8, 12, 8)
+            }
+            val title = TextView(this).apply {
+                text = "ورود رسمی سامانه باربرگ"
+                textSize = 16f
+                setTextColor(android.graphics.Color.BLACK)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val diagnostics = TextView(this).apply {
+                text = "در حال بارگذاری صفحه رسمی باربرگ… دکمه شناسایی پس از بارگذاری فعال می‌شود."
+                textSize = 11f
+                setTextColor(android.graphics.Color.DKGRAY)
+                setBackgroundColor(0xFFF1F5F5.toInt())
+                setPadding(12, 8, 12, 8)
+                setTextIsSelectable(true)
+                visibility = android.view.View.VISIBLE
+            }
+            val back = Button(this).apply {
+                text = "بازگشت"
+                setOnClickListener { closeOfficialPortal() }
+            }
+            var web: WebView? = null
+            val inspect = Button(this).apply {
+                text = "در انتظار بارگذاری"
+                isEnabled = false
+                setOnClickListener {
+                    val script = """
+                        (function() {
+                          function clean(v) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 100); }
+                          function safePath(v) {
+                            try { var u = new URL(v || location.href, location.href); return u.origin + u.pathname; }
+                            catch (e) { return ''; }
+                          }
+                          var forms = Array.from(document.forms).map(function(f, i) {
+                            return {
+                              index: i,
+                              method: String(f.method || 'GET').toUpperCase(),
+                              action: safePath(f.action),
+                              fields: Array.from(f.elements).map(function(e) {
+                                var labels = e.labels ? Array.from(e.labels).map(function(x) { return clean(x.innerText); }).join(' ') : '';
+                                return {
+                                  tag: String(e.tagName || '').toLowerCase(),
+                                  type: clean(e.type),
+                                  name: clean(e.name),
+                                  id: clean(e.id),
+                                  label: clean(labels || e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.innerText)
+                                };
+                              }).filter(function(e) { return e.tag && (e.name || e.id || e.label); })
+                            };
+                          });
+                          var fields = Array.from(document.querySelectorAll('input,select,textarea')).map(function(e) {
+                            var labels = e.labels ? Array.from(e.labels).map(function(x) { return clean(x.innerText); }).join(' ') : '';
+                            return {
+                              tag: String(e.tagName || '').toLowerCase(),
+                              type: clean(e.type),
+                              name: clean(e.name),
+                              id: clean(e.id),
+                              label: clean(labels || e.getAttribute('aria-label') || e.getAttribute('placeholder'))
+                            };
+                          }).filter(function(e) { return e.name || e.id || e.label; });
+                          var controls = Array.from(document.querySelectorAll('button,input[type=submit],input[type=button]'))
+                            .map(function(e) { return clean(e.innerText || e.value || e.getAttribute('aria-label')); })
+                            .filter(Boolean);
+                          return JSON.stringify({title: document.title, url: safePath(location.href), readyState: document.readyState, forms: forms, fields: fields, buttons: controls});
+                        })()
+                    """.trimIndent()
+                    web?.evaluateJavascript(script) { raw ->
+                        val report = try {
+                            org.json.JSONTokener(raw).nextValue() as? String
                         } catch (_: Exception) { null }
-                        val registerInfo = profileObject?.optJSONObject("RegisterInfoCnt") ?: profileObject
-                        val userType = registerInfo?.optInt("UserType", -1) ?: -1
-                        val returnedId = registerInfo?.optInt("IDNo", pendingIdNo) ?: pendingIdNo
-                        if (profile.success && returnedId > 0 && userType in 2..3) {
-                            localDb.saveVerifiedProfile(loginNationalCode, loginAccountType, loginMobile)
-                            dlg.dismiss()
-                            serviceAuthenticated = true
-                            syncExistingLocalData()
-                            val queued = pendingBolJson
-                            pendingBolJson = null
-                            (dashboard?.let { UtcmsBridge() })?.loadRequiredBaseInfo()
-                            if (queued != null) (dashboard?.let { UtcmsBridge() })?.submitBol(queued)
-                        } else {
-                            dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                            help.text = if (!profile.success) {
-                                profile.errorMessage ?: "تأیید اطلاعات راننده در UTCMS ناموفق بود."
-                            } else {
-                                "این کد ملی و شماره همراه در UTCMS به‌عنوان راننده ثبت نشده‌اند."
-                            }
-                        }
-                    } else {
-                        dlg.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                        help.text = result.errorMessage ?: ("احراز هویت ناموفق بود: " + (result.value ?: ""))
+                        diagnostics.text = report ?: "گزارش صفحه قابل خواندن نیست: " + raw
+                        diagnostics.visibility = android.view.View.VISIBLE
                     }
                 }
             }
+            val fillDraft = Button(this).apply {
+                text = "تکمیل فرم"
+                isEnabled = false
+                setOnClickListener {
+                    val draft = pendingBolJson
+                    val current = officialPortal
+                    if (draft.isNullOrBlank() || current == null) {
+                        diagnostics.text = "ابتدا از بخش صدور، اطلاعات حمل را آماده کنید."
+                        return@setOnClickListener
+                    }
+                    val encodedDraft = JSONObject.quote(draft)
+                    val script = """
+                        (function() {
+                          const d = JSON.parse(${encodedDraft});
+                          const filled = [], manual = [];
+                          const norm = s => String(s || '').replace(/\\s+/g,'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').toLowerCase();
+                          function visible(e) { if(!e)return false; const s=getComputedStyle(e); return s.display!=='none' && s.visibility!=='hidden' && e.getClientRects().length>0; }
+                          function field(id,value,label) {
+                            if(value===undefined || value===null || String(value).trim()==='')return;
+                            const list=Array.from(document.querySelectorAll('[id="'+id+'"]'));
+                            const e=list.find(visible)||list[0];
+                            if(!e){manual.push(label);return;}
+                            e.value=String(value); e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); filled.push(label);
+                          }
+                          function choose(id,value,label) {
+                            if(value===undefined || value===null || String(value).trim()==='')return;
+                            const e=document.getElementById(id);
+                            if(!e){manual.push(label);return;}
+                            const w=norm(value);
+                            const digits=s=>String(s||'').replace(/[۰-۹]/g,ch=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(ch)).replace(/[٠-٩]/g,ch=>'٠١٢٣٤٥٦٧٨٩'.indexOf(ch));
+                            const o=Array.from(e.options).find(x=>{
+                              const t=norm(x.text), v=norm(x.value);
+                              return t.includes(w)||v===w||digits(t).includes(digits(value))||digits(v)===digits(value);
+                            });
+                            if(!o){manual.push(label);return;}
+                            e.value=o.value; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); filled.push(label);
+                          }
+                          choose('senderSelectType',d.sender&&d.sender.type,'نوع فرستنده');
+                          field('txtSenderFirstName',d.sender&&d.sender.name,'نام فرستنده');
+                          field('txtSenderLastName',d.sender&&d.sender.lastName,'نام خانوادگی فرستنده');
+                          field('txtSenderMobile',d.sender&&d.sender.mobile,'همراه فرستنده');
+                          choose('receiverSelectType',d.receiver&&d.receiver.type,'نوع گیرنده');
+                          field('txtReceiverFirstName',d.receiver&&d.receiver.name,'نام گیرنده');
+                          field('txtReceiverLastName',d.receiver&&d.receiver.lastName,'نام خانوادگی گیرنده');
+                          field('txtReceiverMobile',d.receiver&&d.receiver.mobile,'همراه گیرنده');
+                          field('txtLoadName',d.cargo&&d.cargo.name,'نام کالا');
+                          field('txtWeight',d.cargo&&d.cargo.weightKg,'وزن کالا');
+                          field('totalWeight',d.cargo&&d.cargo.weightKg,'وزن کل');
+                          field('txtBoxNum',d.cargo&&d.cargo.quantity,'تعداد بسته');
+                          field('txtLoadsValue',d.cargo&&d.cargo.declaredValue,'ارزش کالا');
+                          field('txtLoadDetail',d.cargo&&d.cargo.description,'توضیحات کالا');
+                          choose('ddBoxType',d.cargo&&d.cargo.packing,'نوع بسته‌بندی');
+                          field('txtAddressSource',d.route&&d.route.origin,'نشانی مبدأ');
+                          field('txtAddressDest',d.route&&d.route.destination,'نشانی مقصد');
+                          field('txtkeraye',d.route&&d.route.freight,'کرایه کل');
+                          field('txtPishKeraye',d.route&&d.route.prepaid,'پیش‌کرایه');
+                          field('txtPasKeraye',d.route&&d.route.payOnDelivery,'پس‌کرایه');
+                          field('loadingDate',d.route&&d.route.date,'تاریخ شروع حمل');
+                          field('loadingTime',d.route&&d.route.time,'ساعت شروع حمل');
+                          choose('PelakComboTajmi',d.vehicle&&d.vehicle.plate,'انتخاب خودرو از فهرست سامانه');
+                          choose('DriverListTajmi',(d.driver&&d.driver.name)||(d.driver&&d.driver.nationalCode),'انتخاب راننده از فهرست سامانه');
+                          return JSON.stringify({filled:filled,manual:manual,note:'موارد واردشده را بازبینی کنید؛ کد امنیتی و تأیید پیامکی باید دستی انجام شود.'});
+                        })()
+                    """.trimIndent()
+                    current.evaluateJavascript(script) { raw ->
+                        val result = try { org.json.JSONTokener(raw).nextValue() as? String } catch (_: Exception) { null }
+                        diagnostics.text = result ?: "تکمیل فرم انجام شد؛ موارد باقی‌مانده را دستی بررسی کنید."
+                        diagnostics.visibility = android.view.View.VISIBLE
+                    }
+                }
+            }
+            toolbar.addView(title)
+            toolbar.addView(inspect)
+            toolbar.addView(fillDraft)
+            toolbar.addView(back)
+
+            web = WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.setSupportMultipleWindows(false)
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                        inspect.isEnabled = false
+                        inspect.text = "در حال بارگذاری…"
+                        diagnostics.text = "صفحه رسمی در حال بارگذاری است. پس از پایان بارگذاری، شناسایی فرم را بزنید."
+                        diagnostics.visibility = android.view.View.VISIBLE
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        val uri = Uri.parse(url)
+                        title.text = if (uri.path?.contains("Login", ignoreCase = true) == true) {
+                            "ورود رسمی باربرگ — تکمیل اطلاعات و کپچا"
+                        } else {
+                            "سامانه رسمی باربرگ — برای بازگشت دکمه را بزنید"
+                        }
+                        inspect.isEnabled = url.startsWith("https://") &&
+                            (uri.host.orEmpty().equals("utcms.ir", true) ||
+                             uri.host.orEmpty().lowercase().endsWith(".utcms.ir"))
+                        inspect.text = if (inspect.isEnabled) "شناسایی فرم" else "صفحه رسمی در دسترس نیست"
+                        fillDraft.isEnabled = inspect.isEnabled &&
+                            uri.path.orEmpty().equals("/barname/Document/HagigiHogugi", true) &&
+                            !pendingBolJson.isNullOrBlank()
+                        diagnostics.text = if (fillDraft.isEnabled) {
+                            "فرم صدور شناسایی شد. برای وارد کردن اطلاعات آماده‌شده، «تکمیل فرم» را بزنید."
+                        } else {
+                            "صفحه بارگذاری شد. پس از ورود و رفتن به فرم صدور، اطلاعات آماده‌شده را می‌توان وارد کرد."
+                        }
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                        error: android.webkit.WebResourceError
+                    ) {
+                        if (request.isForMainFrame) {
+                            inspect.isEnabled = false
+                            inspect.text = "شناسایی غیرفعال"
+                            diagnostics.text = "بارگذاری صفحه ناموفق بود: " + error.description
+                            diagnostics.visibility = android.view.View.VISIBLE
+                        }
+                    }
+
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                        val uri = Uri.parse(url)
+                        val host = uri.host.orEmpty().lowercase()
+                        // Keep the login flow inside the app only for the official UTCMS
+                        // domain. Unknown/external hosts are blocked rather than trusted.
+                        return uri.scheme != "https" ||
+                            !(host == "utcms.ir" || host.endsWith(".utcms.ir"))
+                    }
+
+                }
+            }
+
+            android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+            val portalWeb = web ?: return@runOnUiThread
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(portalWeb, false)
+            page.addView(toolbar, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            page.addView(diagnostics, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            page.addView(portalWeb, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+            officialPortal = portalWeb
+            setContentView(page)
+            portalWeb.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
         }
-        dlg.show()
+    }
+
+    private fun closeOfficialPortal() {
+        val web = officialPortal ?: return
+        officialPortal = null
+        web.stopLoading()
+        web.loadUrl("about:blank")
+        web.destroy()
+        dashboard?.let { setContentView(it) }
+        notifyPage(
+            false,
+            "صفحه رسمی بسته شد. اطلاعات حمل در برنامه آماده شده بود؛ اما هیچ صدوری بدون ثبت و تأیید نهایی در سامانه انجام‌شده محسوب نمی‌شود."
+        )
     }
 
     private fun openDashboard() {
@@ -225,39 +326,7 @@ class MainActivity : AppCompatActivity() {
     private inner class UtcmsBridge {
         @JavascriptInterface
         fun openOfficialBarbarg() {
-            runOnUiThread {
-                try {
-                    // Prefer the package verified from the supplied official APK.
-                    // If the device has a differently branded/packaged release, discover
-                    // its launcher by the visible app label rather than guessing classes.
-                    val preferred = packageManager.getLaunchIntentForPackage("com.transport")
-                    val launchIntent = preferred ?: packageManager.queryIntentActivities(
-                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-                    ).firstOrNull { resolveInfo ->
-                        val label = resolveInfo.loadLabel(packageManager)?.toString()?.lowercase() ?: ""
-                        label.contains("باربرگ") || label.contains("baarbarg") || label.contains("barbarg")
-                    }?.let { resolveInfo ->
-                        Intent(Intent.ACTION_MAIN)
-                            .addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setClassName(
-                                resolveInfo.activityInfo.packageName,
-                                resolveInfo.activityInfo.name
-                            )
-                    }
-
-                    if (launchIntent == null) {
-                        notifyPage(false, "برنامه باربرگ در فهرست برنامه‌های نصب‌شده پیدا نشد. نسخه و نام بسته برنامه نصب‌شده با فایل رسمی بررسی‌شده متفاوت است.")
-                        return@runOnUiThread
-                    }
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launchIntent)
-                    notifyPage(true, "اپلیکیشن باربرگ در حال بازشدن است.")
-                } catch (e: SecurityException) {
-                    notifyPage(false, "اجازه اجرای اپلیکیشن باربرگ وجود ندارد.")
-                } catch (e: Exception) {
-                    notifyPage(false, "بازکردن باربرگ ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
-                }
-            }
+            openOfficialPortal()
         }
 
         @JavascriptInterface
@@ -265,7 +334,7 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val record = JSONObject(json)
                 val saved = localDb.put(type, key, record)
-                if (saved && serviceAuthenticated) syncLocalRecord(type, key, record)
+                if (saved) syncLocalRecord(type, key, record)
                 saved
             } catch (_: Exception) { false }
         }
@@ -281,24 +350,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun connectService(nationalCode: String, mobile: String) {
             runOnUiThread {
-                if (nationalCode.isBlank() || mobile.isBlank()) {
-                    notifyPage(false, "ابتدا کد ملی و شماره همراه راننده را در بخش راننده ثبت کنید.")
+                if (nationalCode.isBlank()) {
+                    notifyPage(false, "ابتدا کد ملی راننده را در بخش راننده وارد کنید.")
                     return@runOnUiThread
                 }
-                if (serviceAuthenticated && localDb.isProfileVerified(nationalCode, mobile)) {
-                    loadRequiredBaseInfo()
-                    return@runOnUiThread
-                }
-                val credentials = credentialStore.load()
-                if (credentials == null) {
-                    serviceSetupUnavailable()
-                    return@runOnUiThread
-                }
-                // A locally cached profile is not proof of a current UTCMS session.
-                // Require OTP after every fresh app process; never bypass authentication
-                // merely because this driver was verified on an earlier installation session.
-                credentials.password.fill(0.toChar())
-                showLoginDialog(nationalCode, mobile)
+                // Authentication is performed by the official website WebView.
+                // Do not request OTP or substitute driver credentials for company API keys.
+                openOfficialPortal()
             }
         }
 
@@ -307,127 +365,18 @@ class MainActivity : AppCompatActivity() {
             try { localDb.bolHistory().toString() } catch (_: Exception) { "[]" }
 
         @JavascriptInterface
-        fun loadBaseInfo(kind: String) {
-            runOnUiThread {
-                if (!serviceAuthenticated) {
-                    notifyBaseInfo(kind, false, "ابتدا احراز هویت سرویس را از طریق درخواست صدور انجام دهید.")
-                    return@runOnUiThread
-                }
-                val secret = servicePassword.copyOf()
-                lifecycleScope.launch {
-                    val result = api.getBaseInfo(UtcmsApi.Account(companyCode, secret), kind)
-                    if (result.success) {
-                        val data = result.value ?: result.payload?.toString() ?: "[]"
-                        localDb.put("baseinfo", kind, JSONObject().put("raw", data))
-                        notifyBaseInfo(kind, true, data)
-                    } else {
-                        val cached = localDb.get("baseinfo", kind)?.optString("raw")
-                        if (!cached.isNullOrBlank()) {
-                            notifyBaseInfo(kind, true, cached)
-                        } else {
-                            notifyBaseInfo(kind, false, result.errorMessage ?: result.value ?: "دریافت اطلاعات پایه ناموفق بود")
-                        }
-                    }
-                }
-            }
-        }
-
-        fun loadRequiredBaseInfo() {
-            listOf("goodTypes", "loadingTypes", "packingTypes", "goods", "provinceCities")
-                .forEach { loadBaseInfo(it) }
-        }
-
-        @JavascriptInterface
         fun issueBol(json: String) {
             runOnUiThread {
                 pendingBolJson = json
-                val bol = try { JSONObject(json) } catch (_: Exception) { JSONObject() }
-                val national = bol.optString("DriverNationalCode")
-                val mobile = bol.optString("DriverMobile")
-                if (serviceAuthenticated) {
-                    val queued = pendingBolJson
-                    if (national.isNotBlank() && mobile.isNotBlank() &&
-                        localDb.isProfileVerified(national, mobile)) {
-                        pendingBolJson = null
-                        if (queued != null) submitBol(queued)
-                    } else {
-                        showLoginDialog(national, mobile)
-                    }
-                    return@runOnUiThread
-                }
-                val credentials = credentialStore.load()
-                if (credentials == null) {
-                    serviceSetupUnavailable()
-                    return@runOnUiThread
-                }
-                // Do not reuse a profile's historical verification as a live session.
-                // The driver must complete UTCMS OTP authentication before each new session.
-                credentials.password.fill(0.toChar())
-                showLoginDialog(national, mobile)
+                // Opening the portal is not equivalent to issuing a BOL. The current
+                // repository has no verified contract that accepts the portal session
+                // for WS01_InsertBOL, so never report a fabricated success or send the
+                // driver's website password to the company-credential API.
+                openOfficialPortal()
             }
         }
 
-        fun submitBol(json: String) {
-            runOnUiThread {
-                val position = currentGps()
-                if (position == null) {
-                    notifyPage(false, "موقعیت GPS تازه در دسترس نیست. GPS گوشی را روشن و مجوز مکان را فعال کنید.")
-                    return@runOnUiThread
-                }
-                lifecycleScope.launch {
-                    try {
-                        val bol = JSONObject(json)
-                        // DriverMobile is used locally to bind OTP verification to this driver;
-                        // it is not a member of the official BOLCnt payload.
-                        bol.remove("DriverMobile")
-                        val result = api.insertBol(
-                            UtcmsApi.Account(companyCode, servicePassword.copyOf()),
-                            bol,
-                            (System.currentTimeMillis() / 1000L).toInt(),
-                            gpsJson(position)
-                        )
-                        val trace = result.value?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("{") }
-                            ?: result.payload?.optString("TraceCode")?.takeIf { it.isNotBlank() }
-                        if (result.success && !trace.isNullOrBlank()) {
-                            lastTraceCode = trace
-                            val response = result.payload ?: JSONObject().put("value", result.value ?: "")
-                            localDb.saveBol(trace, bol, response, "ISSUED")
-                            syncBolIssuance(trace, bol, response, "ISSUED")
-                            notifyPage(true, "باربرگ صادر شد. کد رهگیری: " + trace, trace)
-                        } else {
-                            val failure = JSONObject()
-                                .put("errorCode", result.errorCode ?: JSONObject.NULL)
-                                .put("errorMessage", result.errorMessage ?: "درخواست صدور رد شد")
-                                .put("httpCode", result.httpCode ?: JSONObject.NULL)
-                                .put("raw", result.value ?: result.payload?.toString() ?: "")
-                            localDb.saveBolFailure(bol, failure)
-                            syncBolIssuance("", bol, failure, "FAILED")
-                            notifyPage(false, result.errorMessage ?: ("پاسخ صدور: " + (result.value ?: result.payload)))
-                        }
-                    } catch (e: Exception) {
-                        notifyPage(false, "اطلاعات باربرگ قابل پردازش نیست: " + (e.message ?: ""))
-                    }
-                }
-            }
-        }
 
-        @JavascriptInterface
-        fun startTransport() = runGpsOperation("شروع حمل") { gps ->
-            api.startBol(UtcmsApi.Account(companyCode, servicePassword.copyOf()), lastTraceCode,
-                (System.currentTimeMillis() / 1000L).toInt(), gps)
-        }
-
-        @JavascriptInterface
-        fun sendTrack() = runGpsOperation("ثبت موقعیت") { gps ->
-            api.insertBolTrack(UtcmsApi.Account(companyCode, servicePassword.copyOf()), lastTraceCode,
-                (System.currentTimeMillis() / 1000L).toInt(), gps)
-        }
-
-        @JavascriptInterface
-        fun endTransport(receiptNo: Int, receiptTime: Int) = runGpsOperation("پایان حمل") { gps ->
-            api.endBol(UtcmsApi.Account(companyCode, servicePassword.copyOf()), lastTraceCode,
-                receiptNo, receiptTime, (System.currentTimeMillis() / 1000L).toInt(), gps)
-        }
     }
 
     private fun syncLocalRecord(type: String, key: String, record: JSONObject) {
@@ -493,87 +442,6 @@ class MainActivity : AppCompatActivity() {
         return mapped
     }
 
-    private fun syncBolIssuance(trace: String, request: JSONObject, response: JSONObject, status: String) {
-        val payload = JSONObject()
-            .put("local_trace_code", trace.ifBlank { "LOCAL-" + System.currentTimeMillis() })
-            .put("status", status)
-            .put("request_payload", request)
-            .put("response_payload", response)
-        if (trace.isNotBlank()) payload.put("trace_code", trace)
-        lifecycleScope.launch { supabaseSession.sync("bol", "upsert", payload) }
-    }
-
-    private fun ensureServiceCredentials(): Boolean {
-        if (companyCode.isNotBlank() && servicePassword.isNotEmpty()) return true
-        val credentials = try { credentialStore.load() } catch (_: Exception) { null }
-        if (credentials == null) {
-            serviceSetupUnavailable()
-            return false
-        }
-        companyCode = credentials.companyCode
-        servicePassword.fill(0.toChar())
-        servicePassword = credentials.password.copyOf()
-        credentials.password.fill(0.toChar())
-        return true
-    }
-
-    private fun runGpsOperation(label: String, operation: suspend (JSONObject) -> UtcmsApi.ApiResult) {
-        runOnUiThread {
-            if (!ensureServiceCredentials()) return@runOnUiThread
-            if (lastTraceCode.isBlank()) {
-                notifyPage(false, "ابتدا باید باربرگ صادر شود و کد رهگیری دریافت شود.")
-                return@runOnUiThread
-            }
-            val position = currentGps()
-            if (position == null) {
-                notifyPage(false, "GPS تازه در دسترس نیست؛ مکان گوشی را فعال کنید.")
-                return@runOnUiThread
-            }
-            lifecycleScope.launch {
-                val result = operation(gpsJson(position))
-                if (result.success) notifyPage(true, label + " با موفقیت در UTCMS ثبت شد.", lastTraceCode)
-                else notifyPage(false, result.errorMessage ?: (label + " ناموفق بود؛ کد خطا: " + result.errorCode))
-            }
-        }
-    }
-
-    private fun currentGps(): Location? {
-        val fine = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 501)
-            return null
-        }
-        val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val candidates = manager.getProviders(true).mapNotNull { provider ->
-            try { manager.getLastKnownLocation(provider) } catch (_: SecurityException) { null }
-        }
-        val best = candidates.maxByOrNull { it.time } ?: return null
-        if (System.currentTimeMillis() - best.time > 120_000L) return null
-        return best
-    }
-
-    private fun gpsJson(location: Location) = JSONObject()
-        .put("Latitude", location.latitude)
-        .put("Longitude", location.longitude)
-        .put("Altitude", location.altitude)
-        .put("Bearing", location.bearing.toDouble())
-        .put("NumberOfSatellite", 0)
-        .put("PDOP", 0)
-        .put("GPSSpeed", (location.speed * 3.6f).toInt())
-        .put("GPSMaxSpeed", 0)
-        .put("GPSTotalTraveledDistance", 0)
-
-    private fun notifyBaseInfo(kind: String, success: Boolean, data: String) {
-        val payload = JSONObject().put("kind", kind).put("success", success).put("data", data)
-        dashboard?.post {
-            dashboard?.evaluateJavascript(
-                "window.onBaseInfo && window.onBaseInfo(" + JSONObject.quote(payload.toString()) + ")",
-                null
-            )
-        }
-    }
-
     private fun notifyPage(success: Boolean, message: String, trace: String = "") {
         val payload = JSONObject().put("success", success).put("message", message).put("traceCode", trace)
         dashboard?.post {
@@ -585,8 +453,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        servicePassword.fill(0.toChar())
         if (::localDb.isInitialized) localDb.close()
+        officialPortal?.stopLoading()
+        officialPortal?.destroy()
         dashboard?.stopLoading()
         dashboard?.removeJavascriptInterface("BarbargNative")
         dashboard?.destroy()
