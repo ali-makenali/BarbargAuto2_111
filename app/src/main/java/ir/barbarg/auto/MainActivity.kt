@@ -89,11 +89,63 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(android.graphics.Color.BLACK)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
+            val diagnostics = TextView(this).apply {
+                text = "پس از ورود و بازکردن صفحه صدور، گزینه «شناسایی فرم» را بزنید."
+                textSize = 11f
+                setTextColor(android.graphics.Color.DKGRAY)
+                setBackgroundColor(0xFFF1F5F5.toInt())
+                setPadding(12, 8, 12, 8)
+                setTextIsSelectable(true)
+                visibility = android.view.View.GONE
+            }
             val back = Button(this).apply {
-                text = "بازگشت به برنامه"
+                text = "بازگشت"
                 setOnClickListener { closeOfficialPortal() }
             }
+            val inspect = Button(this).apply {
+                text = "شناسایی فرم"
+                setOnClickListener {
+                    val script = """
+                        (function() {
+                          function clean(v) { return String(v || '').replace(/\\s+/g, ' ').trim().slice(0, 100); }
+                          function safePath(v) {
+                            try { var u = new URL(v || location.href, location.href); return u.origin + u.pathname; }
+                            catch (e) { return ''; }
+                          }
+                          var forms = Array.from(document.forms).map(function(f, i) {
+                            return {
+                              index: i,
+                              method: String(f.method || 'GET').toUpperCase(),
+                              action: safePath(f.action),
+                              fields: Array.from(f.elements).map(function(e) {
+                                var labels = e.labels ? Array.from(e.labels).map(function(x) { return clean(x.innerText); }).join(' ') : '';
+                                return {
+                                  tag: String(e.tagName || '').toLowerCase(),
+                                  type: clean(e.type),
+                                  name: clean(e.name),
+                                  id: clean(e.id),
+                                  label: clean(labels || e.getAttribute('aria-label') || e.getAttribute('placeholder') || e.innerText)
+                                };
+                              }).filter(function(e) { return e.tag && (e.name || e.id || e.label); })
+                            };
+                          });
+                          var controls = Array.from(document.querySelectorAll('button,input[type=submit],input[type=button]'))
+                            .map(function(e) { return clean(e.innerText || e.value || e.getAttribute('aria-label')); })
+                            .filter(Boolean);
+                          return JSON.stringify({title: document.title, url: safePath(location.href), forms: forms, buttons: controls});
+                        })()
+                    """.trimIndent()
+                    web.evaluateJavascript(script) { raw ->
+                        val report = try {
+                            org.json.JSONTokener(raw).nextValue() as? String
+                        } catch (_: Exception) { null }
+                        diagnostics.text = report ?: "گزارش صفحه قابل خواندن نیست: " + raw
+                        diagnostics.visibility = android.view.View.VISIBLE
+                    }
+                }
+            }
             toolbar.addView(title)
+            toolbar.addView(inspect)
             toolbar.addView(back)
 
             val web = WebView(this).apply {
@@ -131,6 +183,10 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
+            page.addView(diagnostics, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
             page.addView(web, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             ))
@@ -149,7 +205,7 @@ class MainActivity : AppCompatActivity() {
         dashboard?.let { setContentView(it) }
         notifyPage(
             false,
-            "صفحه رسمی باربرگ بسته شد. ورود و کپچا در خود سامانه انجام می‌شود؛ اما اتصال نشست وب به API صدور در این نسخه هنوز پیاده‌سازی و تأیید نشده است."
+            "صفحه رسمی بسته شد. اطلاعات حمل در برنامه آماده شده بود؛ اما هیچ صدوری بدون ثبت و تأیید نهایی در سامانه انجام‌شده محسوب نمی‌شود."
         )
     }
 
