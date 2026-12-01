@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -209,6 +210,8 @@ class MainActivity : AppCompatActivity() {
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.setSupportMultipleWindows(false)
+            webChromeClient = WebChromeClient()
             settings.allowFileAccess = true
             settings.allowContentAccess = false
             settings.allowFileAccessFromFileURLs = false
