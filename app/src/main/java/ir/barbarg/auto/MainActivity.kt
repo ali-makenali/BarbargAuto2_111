@@ -205,6 +205,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openDashboard() {
+        var nativeBridgeInstalled = true
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -224,16 +225,25 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     // Expose the native bridge only to the local dashboard, never to the remote portal.
                     if (url.startsWith("file:///android_asset/")) {
-                        view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
-                    } else {
+                        if (!nativeBridgeInstalled) {
+                            view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
+                            nativeBridgeInstalled = true
+                        }
+                    } else if (url.startsWith("https://barname.utcms.ir/")) {
                         view.removeJavascriptInterface("BarbargNative")
+                        nativeBridgeInstalled = false
                     }
                     super.onPageStarted(view, url, favicon)
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    if (url.startsWith("file:///android_asset/")) {
+                    if (url.startsWith("file:///android_asset/") && !nativeBridgeInstalled) {
+                        // Interfaces added after navigation starts are not injected into that document.
+                        // Reload once after returning from the official portal to restore the local bridge.
                         view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
+                        nativeBridgeInstalled = true
+                        view.post { view.reload() }
+                        return
                     }
                     super.onPageFinished(view, url)
                 }
