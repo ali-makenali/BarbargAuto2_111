@@ -85,7 +85,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     val script = """
                         (function() {
-                          function clean(v) { return String(v || '').replace(/\\s+/g, ' ').trim().slice(0, 100); }
+                          function clean(v) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 100); }
                           function safePath(v) {
                             try { var u = new URL(v || location.href, location.href); return u.origin + u.pathname; }
                             catch (e) { return ''; }
