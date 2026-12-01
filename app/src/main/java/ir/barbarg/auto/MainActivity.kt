@@ -28,7 +28,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         localDb = LocalDatabase(this)
         supabaseSession = SupabaseSession(this)
-        // ورود به خود اپلیکیشن آزاد است؛ احراز هویت UTCMS فقط هنگام اولین عملیات صدور انجام می‌شود.
+        // ورود به برنامه آزاد است؛ احراز هویت فقط در صفحه رسمی باربرگ انجام می‌شود.
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
                 text = "بازگشت"
                 setOnClickListener { closeOfficialPortal() }
             }
-            lateinit var web: WebView
+            var web: WebView? = null
             val inspect = Button(this).apply {
                 text = "شناسایی فرم"
                 setOnClickListener {
@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity() {
                           return JSON.stringify({title: document.title, url: safePath(location.href), forms: forms, buttons: controls});
                         })()
                     """.trimIndent()
-                    web.evaluateJavascript(script) { raw ->
+                    web?.evaluateJavascript(script) { raw ->
                         val report = try {
                             org.json.JSONTokener(raw).nextValue() as? String
                         } catch (_: Exception) { null }
@@ -156,7 +156,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             android.webkit.CookieManager.getInstance().setAcceptCookie(true)
-            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+            val portalWeb = web ?: return@runOnUiThread
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(portalWeb, false)
             page.addView(toolbar, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -165,12 +166,12 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
-            page.addView(web, LinearLayout.LayoutParams(
+            page.addView(portalWeb, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             ))
-            officialPortal = web
+            officialPortal = portalWeb
             setContentView(page)
-            web.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
+            portalWeb.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
         }
     }
 
