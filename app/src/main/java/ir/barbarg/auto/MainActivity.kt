@@ -102,6 +102,7 @@ class MainActivity : AppCompatActivity() {
                 text = "بازگشت"
                 setOnClickListener { closeOfficialPortal() }
             }
+            lateinit var web: WebView
             val inspect = Button(this).apply {
                 text = "شناسایی فرم"
                 setOnClickListener {
@@ -148,7 +149,7 @@ class MainActivity : AppCompatActivity() {
             toolbar.addView(inspect)
             toolbar.addView(back)
 
-            val web = WebView(this).apply {
+            web = WebView(this).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.javaScriptCanOpenWindowsAutomatically = false
