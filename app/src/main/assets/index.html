@@ -33,7 +33,7 @@ footer button{font-size:13px;padding:10px}
 <body>
 <header>
 <h1>🤖 دستیار باربرگ شهری</h1>
-<button class="secondary" onclick="openOfficialBarbarg()">ورود مستقیم به سامانه رسمی باربرگ</button>
+<button class="secondary" onclick="openOfficialBarbarg()">ورود راننده و کپچای سامانه رسمی</button>
 <p>مدیریت اطلاعات حمل واقعی • آماده‌سازی فرم • بررسی خطا • تأیید نهایی</p>
 </header>
 
@@ -90,7 +90,7 @@ footer button{font-size:13px;padding:10px}
 <label>پیش‌کرایه (ریال)</label><input id="rt_pre" inputmode="numeric">
 <label>پس‌کرایه (ریال)</label><input id="rt_post" inputmode="numeric">
 <button class="primary" onclick="saveRoute()">ذخیره مسیر</button><div id="rmsg"></div></div></section>
-<section id="issue" class="section"><div class="card"><h2>🧾 صدور باربرگ واقعی</h2><p class="small">ورود در همین برنامه و در صفحه رسمی انجام می‌شود. کد ملی، رمز انتخابی راننده و پاسخ کپچا را در خود سامانه وارد کنید؛ نشست ورود با کوکی‌های WebView حفظ می‌شود.</p><div class="row"><div><label>نوع فرستنده</label><select id="api_sender_type"><option value="1">حقیقی</option><option value="2">حقوقی</option></select></div><div><label>نوع گیرنده</label><select id="api_receiver_type"><option value="1">حقیقی</option><option value="2">حقوقی</option></select></div></div><div class="row"><div><label>شهر بارگیری</label><select id="api_origin_city"><option value="">انتخاب کنید</option></select></div><div><label>شهر تخلیه</label><select id="api_dest_city"><option value="">انتخاب کنید</option></select></div></div><div id="baseInfoStatus" class="status note" style="display:none">در حال دریافت خودکار اطلاعات مرجع…</div><div class="grid"><button class="primary" onclick="issueRealBol()">ورود به سامانه رسمی برای ادامه صدور</button></div><div id="apiStatus" class="status note">هنوز درخواستی ارسال نشده است.</div><div id="traceCode" class="item">کد رهگیری: —</div></div></section>
+<section id="issue" class="section"><div class="card"><h2>🧾 صدور باربرگ واقعی</h2><p class="small">در این مرحله فقط وارد صفحه رسمی ورود می‌شوید. کد ملی راننده، رمز انتخابی و پاسخ کپچای نمایش‌داده‌شده را مستقیماً در فرم خود سامانه وارد کنید. رمز و پاسخ کپچا در برنامه ذخیره نمی‌شوند و پس از ورود، همین‌جا متوقف می‌شویم.</p><div class="row"><div><label>نوع فرستنده</label><select id="api_sender_type"><option value="1">حقیقی</option><option value="2">حقوقی</option></select></div><div><label>نوع گیرنده</label><select id="api_receiver_type"><option value="1">حقیقی</option><option value="2">حقوقی</option></select></div></div><div class="row"><div><label>شهر بارگیری</label><select id="api_origin_city"><option value="">انتخاب کنید</option></select></div><div><label>شهر تخلیه</label><select id="api_dest_city"><option value="">انتخاب کنید</option></select></div></div><div id="baseInfoStatus" class="status note" style="display:none">در حال دریافت خودکار اطلاعات مرجع…</div><div class="grid"><button class="primary" onclick="issueRealBol()">باز کردن فرم رسمی ورود راننده</button></div><div id="apiStatus" class="status note">هنوز درخواستی ارسال نشده است.</div><div id="traceCode" class="item">کد رهگیری: —</div></div></section>
 </main>
 
 <div id="modal"><div class="modalbox"><h2>✅ خلاصه اطلاعات حمل</h2><div id="summary"></div>
