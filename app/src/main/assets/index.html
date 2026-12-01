@@ -218,6 +218,18 @@ function issueRealBol(){const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=
 function startRealTransport(){if(window.BarbargNative)window.BarbargNative.startTransport();else apiStatus(false,'اتصال بومی فعال نیست')}
 function trackRealTransport(){if(window.BarbargNative)window.BarbargNative.sendTrack();else apiStatus(false,'اتصال بومی فعال نیست')}
 function endRealTransport(){const no=Number(($('end_receipt_no').value||'').trim());if(!Number.isInteger(no)||no<=0){apiStatus(false,'شماره رسید معتبر نیست');return}if(window.BarbargNative)window.BarbargNative.endTransport(no,Math.floor(Date.now()/1000));else apiStatus(false,'اتصال بومی فعال نیست')}
-load();renderHistory();
+function initializeNativeBridge(attempt=0){
+ const available=!!(window.BarbargNative&&typeof window.BarbargNative.listLocalRecords==='function');
+ if(available){
+  apiStatus(true,'پل بومی اندروید متصل است؛ احراز هویت UTCMS هنوز انجام نشده است.');
+  load();renderHistory();
+  return;
+ }
+ if(attempt<20){setTimeout(()=>initializeNativeBridge(attempt+1),250);return;}
+ apiStatus(false,'پل بومی اندروید در این صفحه در دسترس نیست. این نسخه احتمالاً خارج از WebView برنامه یا با APK ناسازگار اجرا شده است.');
+ load();renderHistory();
+}
+document.addEventListener('DOMContentLoaded',()=>initializeNativeBridge());
+if(document.readyState!=='loading')initializeNativeBridge();
 </script>
 </body></html>
