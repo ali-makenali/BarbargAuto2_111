@@ -133,8 +133,71 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            val fillDraft = Button(this).apply {
+                text = "تکمیل فرم"
+                isEnabled = false
+                setOnClickListener {
+                    val draft = pendingBolJson
+                    val current = officialPortal
+                    if (draft.isNullOrBlank() || current == null) {
+                        diagnostics.text = "ابتدا از بخش صدور، اطلاعات حمل را آماده کنید."
+                        return@setOnClickListener
+                    }
+                    val encodedDraft = JSONObject.quote(draft)
+                    val script = """
+                        (function() {
+                          const d = JSON.parse(\${encodedDraft});
+                          const filled = [], manual = [];
+                          const norm = s => String(s || '').replace(/\\s+/g,'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').toLowerCase();
+                          function visible(e) { if(!e)return false; const s=getComputedStyle(e); return s.display!=='none' && s.visibility!=='hidden' && e.getClientRects().length>0; }
+                          function field(id,value,label) {
+                            if(value===undefined || value===null || String(value).trim()==='')return;
+                            const list=Array.from(document.querySelectorAll('[id="'+id+'"]'));
+                            const e=list.find(visible)||list[0];
+                            if(!e){manual.push(label);return;}
+                            e.value=String(value); e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); filled.push(label);
+                          }
+                          function choose(id,value,label) {
+                            if(!value)return; const e=document.getElementById(id);
+                            if(!e){manual.push(label);return;}
+                            const w=norm(value), o=Array.from(e.options).find(x=>norm(x.text).includes(w)||norm(x.value)===w);
+                            if(!o){manual.push(label);return;} e.value=o.value; e.dispatchEvent(new Event('change',{bubbles:true})); filled.push(label);
+                          }
+                          field('txtSenderFirstName',d.sender&&d.sender.name,'نام فرستنده');
+                          field('txtSenderLastName',d.sender&&d.sender.lastName,'نام خانوادگی فرستنده');
+                          field('txtSenderMobile',d.sender&&d.sender.mobile,'همراه فرستنده');
+                          field('txtReceiverFirstName',d.receiver&&d.receiver.name,'نام گیرنده');
+                          field('txtReceiverLastName',d.receiver&&d.receiver.lastName,'نام خانوادگی گیرنده');
+                          field('txtReceiverMobile',d.receiver&&d.receiver.mobile,'همراه گیرنده');
+                          field('txtLoadName',d.cargo&&d.cargo.name,'نام کالا');
+                          field('txtWeight',d.cargo&&d.cargo.weightKg,'وزن کالا');
+                          field('totalWeight',d.cargo&&d.cargo.weightKg,'وزن کل');
+                          field('txtBoxNum',d.cargo&&d.cargo.quantity,'تعداد بسته');
+                          field('txtLoadsValue',d.cargo&&d.cargo.declaredValue,'ارزش کالا');
+                          field('txtLoadDetail',d.cargo&&d.cargo.description,'توضیحات کالا');
+                          choose('ddBoxType',d.cargo&&d.cargo.packing,'نوع بسته‌بندی');
+                          field('txtAddressSource',d.route&&d.route.origin,'نشانی مبدأ');
+                          field('txtAddressDest',d.route&&d.route.destination,'نشانی مقصد');
+                          field('txtkeraye',d.route&&d.route.freight,'کرایه کل');
+                          field('txtPishKeraye',d.route&&d.route.prepaid,'پیش‌کرایه');
+                          field('txtPasKeraye',d.route&&d.route.payOnDelivery,'پس‌کرایه');
+                          field('loadingDate',d.route&&d.route.date,'تاریخ شروع حمل');
+                          field('loadingTime',d.route&&d.route.time,'ساعت شروع حمل');
+                          choose('PelakComboTajmi',d.vehicle&&d.vehicle.plate,'انتخاب خودرو از فهرست سامانه');
+                          choose('DriverListTajmi',d.driver&&d.driver.name,'انتخاب راننده از فهرست سامانه');
+                          return JSON.stringify({filled:filled,manual:manual,note:'موارد واردشده را بازبینی کنید؛ کد امنیتی و تأیید پیامکی باید دستی انجام شود.'});
+                        })()
+                    """.trimIndent()
+                    current.evaluateJavascript(script) { raw ->
+                        val result = try { org.json.JSONTokener(raw).nextValue() as? String } catch (_: Exception) { null }
+                        diagnostics.text = result ?: "تکمیل فرم انجام شد؛ موارد باقی‌مانده را دستی بررسی کنید."
+                        diagnostics.visibility = android.view.View.VISIBLE
+                    }
+                }
+            }
             toolbar.addView(title)
             toolbar.addView(inspect)
+            toolbar.addView(fillDraft)
             toolbar.addView(back)
 
             web = WebView(this).apply {
@@ -164,7 +227,14 @@ class MainActivity : AppCompatActivity() {
                             (uri.host.orEmpty().equals("utcms.ir", true) ||
                              uri.host.orEmpty().lowercase().endsWith(".utcms.ir"))
                         inspect.text = if (inspect.isEnabled) "شناسایی فرم" else "صفحه رسمی در دسترس نیست"
-                        diagnostics.text = "صفحه بارگذاری شد. پس از ورود راننده و بازکردن صفحه صدور، شناسایی فرم را بزنید."
+                        fillDraft.isEnabled = inspect.isEnabled &&
+                            uri.path.orEmpty().equals("/barname/Document/HagigiHogugi", true) &&
+                            !pendingBolJson.isNullOrBlank()
+                        diagnostics.text = if (fillDraft.isEnabled) {
+                            "فرم صدور شناسایی شد. برای وارد کردن اطلاعات آماده‌شده، «تکمیل فرم» را بزنید."
+                        } else {
+                            "صفحه بارگذاری شد. پس از ورود و رفتن به فرم صدور، اطلاعات آماده‌شده را می‌توان وارد کرد."
+                        }
                     }
 
                     override fun onReceivedError(
