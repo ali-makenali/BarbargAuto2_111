@@ -158,14 +158,23 @@ class MainActivity : AppCompatActivity() {
                             e.value=String(value); e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); filled.push(label);
                           }
                           function choose(id,value,label) {
-                            if(!value)return; const e=document.getElementById(id);
+                            if(value===undefined || value===null || String(value).trim()==='')return;
+                            const e=document.getElementById(id);
                             if(!e){manual.push(label);return;}
-                            const w=norm(value), o=Array.from(e.options).find(x=>norm(x.text).includes(w)||norm(x.value)===w);
-                            if(!o){manual.push(label);return;} e.value=o.value; e.dispatchEvent(new Event('change',{bubbles:true})); filled.push(label);
+                            const w=norm(value);
+                            const digits=s=>String(s||'').replace(/[۰-۹]/g,ch=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(ch)).replace(/[٠-٩]/g,ch=>'٠١٢٣٤٥٦٧٨٩'.indexOf(ch));
+                            const o=Array.from(e.options).find(x=>{
+                              const t=norm(x.text), v=norm(x.value);
+                              return t.includes(w)||v===w||digits(t).includes(digits(value))||digits(v)===digits(value);
+                            });
+                            if(!o){manual.push(label);return;}
+                            e.value=o.value; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); filled.push(label);
                           }
+                          choose('senderSelectType',d.sender&&d.sender.type,'نوع فرستنده');
                           field('txtSenderFirstName',d.sender&&d.sender.name,'نام فرستنده');
                           field('txtSenderLastName',d.sender&&d.sender.lastName,'نام خانوادگی فرستنده');
                           field('txtSenderMobile',d.sender&&d.sender.mobile,'همراه فرستنده');
+                          choose('receiverSelectType',d.receiver&&d.receiver.type,'نوع گیرنده');
                           field('txtReceiverFirstName',d.receiver&&d.receiver.name,'نام گیرنده');
                           field('txtReceiverLastName',d.receiver&&d.receiver.lastName,'نام خانوادگی گیرنده');
                           field('txtReceiverMobile',d.receiver&&d.receiver.mobile,'همراه گیرنده');
@@ -184,7 +193,7 @@ class MainActivity : AppCompatActivity() {
                           field('loadingDate',d.route&&d.route.date,'تاریخ شروع حمل');
                           field('loadingTime',d.route&&d.route.time,'ساعت شروع حمل');
                           choose('PelakComboTajmi',d.vehicle&&d.vehicle.plate,'انتخاب خودرو از فهرست سامانه');
-                          choose('DriverListTajmi',d.driver&&d.driver.name,'انتخاب راننده از فهرست سامانه');
+                          choose('DriverListTajmi',(d.driver&&d.driver.name)||(d.driver&&d.driver.nationalCode),'انتخاب راننده از فهرست سامانه');
                           return JSON.stringify({filled:filled,manual:manual,note:'موارد واردشده را بازبینی کنید؛ کد امنیتی و تأیید پیامکی باید دستی انجام شود.'});
                         })()
                     """.trimIndent()
