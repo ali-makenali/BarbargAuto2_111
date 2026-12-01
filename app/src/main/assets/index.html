@@ -60,7 +60,7 @@ footer button{font-size:13px;padding:10px}
 
 <section id="vehicle" class="section"><div class="card"><h2>🚚 مشخصات خودرو</h2>
 <label>پلاک</label><input id="v_plate" placeholder="مثال: 66 ع 267 ایران 42"><div class="row"><div><label>نوع پلاک</label><select id="v_plaque_type"><option value="">انتخاب کنید</option><option value="IRI">ایران</option><option value="KSH">کیش</option><option value="QSM">قشم</option><option value="CHB">چابهار</option><option value="ARS">ارس</option><option value="ANZ">انزلی</option><option value="ARV">اروند</option><option value="MAK">ماکو</option></select></div></div><label>کد ملی مالک خودرو (اگر مالک راننده است، کد ملی راننده)</label><input id="v_owner_national" inputmode="numeric" maxlength="11">
-<div class="row"><div><label>ظرفیت</label><input id="v_capacity" placeholder="مثال: 20 تن"></div><div><label>نوع بارگیر (فهرست رسمی UTCMS)</label><select id="v_type"><option value="">پس از اتصال بارگذاری می‌شود</option></select></div></div>
+<div class="row"><div><label>ظرفیت</label><input id="v_capacity" placeholder="مثال: 20 تن"></div><div><label>نوع بارگیر</label><input id="v_type" placeholder="مثال: وانت، کامیون، خاور"></div></div>
 <label>وضعیت بیمه شخص ثالث</label><select id="v_ins"><option value="">انتخاب کنید</option><option>دارد</option><option>ندارد</option></select>
 <label>وضعیت فعالیت</label><select id="v_active"><option value="">انتخاب کنید</option><option>فعال</option><option>غیرفعال</option></select>
 <button class="primary" onclick="saveVehicle()">ذخیره خودرو</button><div id="vmsg"></div><h3>فهرست خودروهای ذخیره‌شده</h3><div id="vehicleList"></div></div></section>
@@ -169,7 +169,7 @@ function check(){
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route');
  const tests=[
  ['خودرو: پلاک',!!v.v_plate],['خودرو: ظرفیت',!!v.v_capacity],['خودرو: نوع بارگیر',!!v.v_type],
- ['راننده: نام',!!d.d_name],['راننده: کد ملی',!!d.d_national],['راننده: همراه',!!d.d_phone],
+ ['راننده: نام',!!d.d_name],['راننده: کد ملی',!!d.d_national],
  ['بار: نام کالا',!!c.c_name],['بار: نوع بسته‌بندی',!!c.c_pack],['بار: وزن/حجم',!!c.c_weight],
  ['مسیر: فرستنده',!!sName(r)],['مسیر: گیرنده',!!rName(r)],['مسیر: مبدأ',!!r.rt_origin],['مسیر: مقصد',!!r.rt_dest],['تاریخ شروع حمل',!!r.rt_date]
  ];
