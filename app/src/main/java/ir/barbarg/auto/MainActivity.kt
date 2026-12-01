@@ -10,6 +10,8 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.text.InputType
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -204,17 +206,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openDashboard() {
+        var nativeBridgeInstalled = true
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.setSupportMultipleWindows(false)
+            webChromeClient = WebChromeClient()
             settings.allowFileAccess = true
             settings.allowContentAccess = false
             settings.allowFileAccessFromFileURLs = false
             settings.allowUniversalAccessFromFileURLs = false
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(UtcmsBridge(), "BarbargNative")
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, url: String) =
-                    !url.startsWith("file:///android_asset/")
+                override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                    return !(url.startsWith("file:///android_asset/") ||
+                        url.startsWith("https://barname.utcms.ir/"))
+                }
+
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    // Expose the native bridge only to the local dashboard, never to the remote portal.
+                    if (url.startsWith("file:///android_asset/")) {
+                        if (!nativeBridgeInstalled) {
+                            view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
+                            nativeBridgeInstalled = true
+                        }
+                    } else if (url.startsWith("https://barname.utcms.ir/")) {
+                        view.removeJavascriptInterface("BarbargNative")
+                        nativeBridgeInstalled = false
+                    }
+                    super.onPageStarted(view, url, favicon)
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (url.startsWith("file:///android_asset/") && !nativeBridgeInstalled) {
+                        // Interfaces added after navigation starts are not injected into that document.
+                        // Reload once after returning from the official portal to restore the local bridge.
+                        view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
+                        nativeBridgeInstalled = true
+                        view.post { view.reload() }
+                        return
+                    }
+                    super.onPageFinished(view, url)
+                }
             }
         }
         dashboard = web
@@ -226,37 +261,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openOfficialBarbarg() {
             runOnUiThread {
-                try {
-                    // Prefer the package verified from the supplied official APK.
-                    // If the device has a differently branded/packaged release, discover
-                    // its launcher by the visible app label rather than guessing classes.
-                    val preferred = packageManager.getLaunchIntentForPackage("com.transport")
-                    val launchIntent = preferred ?: packageManager.queryIntentActivities(
-                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-                    ).firstOrNull { resolveInfo ->
-                        val label = resolveInfo.loadLabel(packageManager)?.toString()?.lowercase() ?: ""
-                        label.contains("باربرگ") || label.contains("baarbarg") || label.contains("barbarg")
-                    }?.let { resolveInfo ->
-                        Intent(Intent.ACTION_MAIN)
-                            .addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setClassName(
-                                resolveInfo.activityInfo.packageName,
-                                resolveInfo.activityInfo.name
-                            )
-                    }
-
-                    if (launchIntent == null) {
-                        notifyPage(false, "برنامه باربرگ در فهرست برنامه‌های نصب‌شده پیدا نشد. نسخه و نام بسته برنامه نصب‌شده با فایل رسمی بررسی‌شده متفاوت است.")
-                        return@runOnUiThread
-                    }
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launchIntent)
-                    notifyPage(true, "اپلیکیشن باربرگ در حال بازشدن است.")
-                } catch (e: SecurityException) {
-                    notifyPage(false, "اجازه اجرای اپلیکیشن باربرگ وجود ندارد.")
-                } catch (e: Exception) {
-                    notifyPage(false, "بازکردن باربرگ ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
+                val web = dashboard
+                if (web == null) {
+                    notifyPage(false, "نمایشگر داخلی برنامه آماده نیست.")
+                    return@runOnUiThread
                 }
+                CookieManager.getInstance().setAcceptCookie(true)
+                web.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
             }
         }
 
