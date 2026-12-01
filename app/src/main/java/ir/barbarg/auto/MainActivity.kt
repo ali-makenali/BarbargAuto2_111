@@ -245,13 +245,24 @@ class MainActivity : AppCompatActivity() {
                             )
                     }
 
-                    if (launchIntent == null) {
-                        notifyPage(false, "برنامه باربرگ در فهرست برنامه‌های نصب‌شده پیدا نشد. نسخه و نام بسته برنامه نصب‌شده با فایل رسمی بررسی‌شده متفاوت است.")
-                        return@runOnUiThread
+                    if (launchIntent != null) {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(launchIntent)
+                        notifyPage(true, "اپلیکیشن باربرگ در حال بازشدن است.")
+                    } else {
+                        // Fallback: open the official login page when the native app
+                        // is absent or its package/launcher differs on this device.
+                        val webIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://barname.utcms.ir/Barname/Account/Login")
+                        )
+                        if (webIntent.resolveActivity(packageManager) != null) {
+                            startActivity(webIntent)
+                            notifyPage(true, "اپلیکیشن رسمی پیدا نشد؛ صفحه ورود رسمی باربرگ در مرورگر باز شد.")
+                        } else {
+                            notifyPage(false, "نه اپلیکیشن رسمی باربرگ و نه مرورگر قابل اجرا پیدا نشد.")
+                        }
                     }
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launchIntent)
-                    notifyPage(true, "اپلیکیشن باربرگ در حال بازشدن است.")
                 } catch (e: SecurityException) {
                     notifyPage(false, "اجازه اجرای اپلیکیشن باربرگ وجود ندارد.")
                 } catch (e: Exception) {
