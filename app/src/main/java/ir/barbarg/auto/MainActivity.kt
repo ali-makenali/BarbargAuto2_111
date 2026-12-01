@@ -1,11 +1,5 @@
 package ir.barbarg.auto
 
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationManager
 import android.os.Bundle
 import android.net.Uri
 import android.view.ViewGroup
@@ -14,39 +8,26 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.Spinner
-import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import ir.barbarg.auto.data.LocalDatabase
 import ir.barbarg.auto.data.SupabaseSession
-import ir.barbarg.auto.security.ServiceCredentialStore
-import ir.barbarg.auto.net.UtcmsApi
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
-    private val api = UtcmsApi()
     private lateinit var localDb: LocalDatabase
     private lateinit var supabaseSession: SupabaseSession
-    private lateinit var credentialStore: ServiceCredentialStore
-    private var companyCode = ""
-    private var servicePassword = charArrayOf()
     private var dashboard: WebView? = null
     private var officialPortal: WebView? = null
-    private var lastTraceCode = ""
-    private var serviceAuthenticated = false
     private var pendingBolJson: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         localDb = LocalDatabase(this)
         supabaseSession = SupabaseSession(this)
-        credentialStore = ServiceCredentialStore(this)
-        lastTraceCode = localDb.latestIssuedTrace()
         // ورود به خود اپلیکیشن آزاد است؛ احراز هویت UTCMS فقط هنگام اولین عملیات صدور انجام می‌شود.
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -59,10 +40,6 @@ class MainActivity : AppCompatActivity() {
                 if (web != null && web.canGoBack()) web.goBack() else finish()
             }
         })
-    }
-
-    private fun serviceSetupUnavailable() {
-        notifyPage(false, "اتصال به سامانه باربرگ در دسترس نیست. لطفاً بعداً دوباره تلاش کنید یا با پشتیبانی تماس بگیرید.")
     }
 
     /**
@@ -240,7 +217,7 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val record = JSONObject(json)
                 val saved = localDb.put(type, key, record)
-                if (saved && serviceAuthenticated) syncLocalRecord(type, key, record)
+                if (saved) syncLocalRecord(type, key, record)
                 saved
             } catch (_: Exception) { false }
         }
@@ -271,37 +248,6 @@ class MainActivity : AppCompatActivity() {
             try { localDb.bolHistory().toString() } catch (_: Exception) { "[]" }
 
         @JavascriptInterface
-        fun loadBaseInfo(kind: String) {
-            runOnUiThread {
-                if (!serviceAuthenticated) {
-                    notifyBaseInfo(kind, false, "ابتدا احراز هویت سرویس را از طریق درخواست صدور انجام دهید.")
-                    return@runOnUiThread
-                }
-                val secret = servicePassword.copyOf()
-                lifecycleScope.launch {
-                    val result = api.getBaseInfo(UtcmsApi.Account(companyCode, secret), kind)
-                    if (result.success) {
-                        val data = result.value ?: result.payload?.toString() ?: "[]"
-                        localDb.put("baseinfo", kind, JSONObject().put("raw", data))
-                        notifyBaseInfo(kind, true, data)
-                    } else {
-                        val cached = localDb.get("baseinfo", kind)?.optString("raw")
-                        if (!cached.isNullOrBlank()) {
-                            notifyBaseInfo(kind, true, cached)
-                        } else {
-                            notifyBaseInfo(kind, false, result.errorMessage ?: result.value ?: "دریافت اطلاعات پایه ناموفق بود")
-                        }
-                    }
-                }
-            }
-        }
-
-        fun loadRequiredBaseInfo() {
-            listOf("goodTypes", "loadingTypes", "packingTypes", "goods", "provinceCities")
-                .forEach { loadBaseInfo(it) }
-        }
-
-        @JavascriptInterface
         fun issueBol(json: String) {
             runOnUiThread {
                 pendingBolJson = json
@@ -313,67 +259,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        fun submitBol(json: String) {
-            runOnUiThread {
-                val position = currentGps()
-                if (position == null) {
-                    notifyPage(false, "موقعیت GPS تازه در دسترس نیست. GPS گوشی را روشن و مجوز مکان را فعال کنید.")
-                    return@runOnUiThread
-                }
-                lifecycleScope.launch {
-                    try {
-                        val bol = JSONObject(json)
-                        // DriverMobile is used locally to bind OTP verification to this driver;
-                        // it is not a member of the official BOLCnt payload.
-                        bol.remove("DriverMobile")
-                        val result = api.insertBol(
-                            UtcmsApi.Account(companyCode, servicePassword.copyOf()),
-                            bol,
-                            (System.currentTimeMillis() / 1000L).toInt(),
-                            gpsJson(position)
-                        )
-                        val trace = result.value?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("{") }
-                            ?: result.payload?.optString("TraceCode")?.takeIf { it.isNotBlank() }
-                        if (result.success && !trace.isNullOrBlank()) {
-                            lastTraceCode = trace
-                            val response = result.payload ?: JSONObject().put("value", result.value ?: "")
-                            localDb.saveBol(trace, bol, response, "ISSUED")
-                            syncBolIssuance(trace, bol, response, "ISSUED")
-                            notifyPage(true, "باربرگ صادر شد. کد رهگیری: " + trace, trace)
-                        } else {
-                            val failure = JSONObject()
-                                .put("errorCode", result.errorCode ?: JSONObject.NULL)
-                                .put("errorMessage", result.errorMessage ?: "درخواست صدور رد شد")
-                                .put("httpCode", result.httpCode ?: JSONObject.NULL)
-                                .put("raw", result.value ?: result.payload?.toString() ?: "")
-                            localDb.saveBolFailure(bol, failure)
-                            syncBolIssuance("", bol, failure, "FAILED")
-                            notifyPage(false, result.errorMessage ?: ("پاسخ صدور: " + (result.value ?: result.payload)))
-                        }
-                    } catch (e: Exception) {
-                        notifyPage(false, "اطلاعات باربرگ قابل پردازش نیست: " + (e.message ?: ""))
-                    }
-                }
-            }
-        }
 
-        @JavascriptInterface
-        fun startTransport() = runGpsOperation("شروع حمل") { gps ->
-            api.startBol(UtcmsApi.Account(companyCode, servicePassword.copyOf()), lastTraceCode,
-                (System.currentTimeMillis() / 1000L).toInt(), gps)
-        }
-
-        @JavascriptInterface
-        fun sendTrack() = runGpsOperation("ثبت موقعیت") { gps ->
-            api.insertBolTrack(UtcmsApi.Account(companyCode, servicePassword.copyOf()), lastTraceCode,
-                (System.currentTimeMillis() / 1000L).toInt(), gps)
-        }
-
-        @JavascriptInterface
-        fun endTransport(receiptNo: Int, receiptTime: Int) = runGpsOperation("پایان حمل") { gps ->
-            api.endBol(UtcmsApi.Account(companyCode, servicePassword.copyOf()), lastTraceCode,
-                receiptNo, receiptTime, (System.currentTimeMillis() / 1000L).toInt(), gps)
-        }
     }
 
     private fun syncLocalRecord(type: String, key: String, record: JSONObject) {
@@ -439,87 +325,6 @@ class MainActivity : AppCompatActivity() {
         return mapped
     }
 
-    private fun syncBolIssuance(trace: String, request: JSONObject, response: JSONObject, status: String) {
-        val payload = JSONObject()
-            .put("local_trace_code", trace.ifBlank { "LOCAL-" + System.currentTimeMillis() })
-            .put("status", status)
-            .put("request_payload", request)
-            .put("response_payload", response)
-        if (trace.isNotBlank()) payload.put("trace_code", trace)
-        lifecycleScope.launch { supabaseSession.sync("bol", "upsert", payload) }
-    }
-
-    private fun ensureServiceCredentials(): Boolean {
-        if (companyCode.isNotBlank() && servicePassword.isNotEmpty()) return true
-        val credentials = try { credentialStore.load() } catch (_: Exception) { null }
-        if (credentials == null) {
-            serviceSetupUnavailable()
-            return false
-        }
-        companyCode = credentials.companyCode
-        servicePassword.fill(0.toChar())
-        servicePassword = credentials.password.copyOf()
-        credentials.password.fill(0.toChar())
-        return true
-    }
-
-    private fun runGpsOperation(label: String, operation: suspend (JSONObject) -> UtcmsApi.ApiResult) {
-        runOnUiThread {
-            if (!ensureServiceCredentials()) return@runOnUiThread
-            if (lastTraceCode.isBlank()) {
-                notifyPage(false, "ابتدا باید باربرگ صادر شود و کد رهگیری دریافت شود.")
-                return@runOnUiThread
-            }
-            val position = currentGps()
-            if (position == null) {
-                notifyPage(false, "GPS تازه در دسترس نیست؛ مکان گوشی را فعال کنید.")
-                return@runOnUiThread
-            }
-            lifecycleScope.launch {
-                val result = operation(gpsJson(position))
-                if (result.success) notifyPage(true, label + " با موفقیت در UTCMS ثبت شد.", lastTraceCode)
-                else notifyPage(false, result.errorMessage ?: (label + " ناموفق بود؛ کد خطا: " + result.errorCode))
-            }
-        }
-    }
-
-    private fun currentGps(): Location? {
-        val fine = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 501)
-            return null
-        }
-        val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val candidates = manager.getProviders(true).mapNotNull { provider ->
-            try { manager.getLastKnownLocation(provider) } catch (_: SecurityException) { null }
-        }
-        val best = candidates.maxByOrNull { it.time } ?: return null
-        if (System.currentTimeMillis() - best.time > 120_000L) return null
-        return best
-    }
-
-    private fun gpsJson(location: Location) = JSONObject()
-        .put("Latitude", location.latitude)
-        .put("Longitude", location.longitude)
-        .put("Altitude", location.altitude)
-        .put("Bearing", location.bearing.toDouble())
-        .put("NumberOfSatellite", 0)
-        .put("PDOP", 0)
-        .put("GPSSpeed", (location.speed * 3.6f).toInt())
-        .put("GPSMaxSpeed", 0)
-        .put("GPSTotalTraveledDistance", 0)
-
-    private fun notifyBaseInfo(kind: String, success: Boolean, data: String) {
-        val payload = JSONObject().put("kind", kind).put("success", success).put("data", data)
-        dashboard?.post {
-            dashboard?.evaluateJavascript(
-                "window.onBaseInfo && window.onBaseInfo(" + JSONObject.quote(payload.toString()) + ")",
-                null
-            )
-        }
-    }
-
     private fun notifyPage(success: Boolean, message: String, trace: String = "") {
         val payload = JSONObject().put("success", success).put("message", message).put("traceCode", trace)
         dashboard?.post {
@@ -531,7 +336,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        servicePassword.fill(0.toChar())
         if (::localDb.isInitialized) localDb.close()
         officialPortal?.stopLoading()
         officialPortal?.destroy()
