@@ -107,10 +107,20 @@ class MainActivity : AppCompatActivity() {
                               }).filter(function(e) { return e.tag && (e.name || e.id || e.label); })
                             };
                           });
+                          var fields = Array.from(document.querySelectorAll('input,select,textarea')).map(function(e) {
+                            var labels = e.labels ? Array.from(e.labels).map(function(x) { return clean(x.innerText); }).join(' ') : '';
+                            return {
+                              tag: String(e.tagName || '').toLowerCase(),
+                              type: clean(e.type),
+                              name: clean(e.name),
+                              id: clean(e.id),
+                              label: clean(labels || e.getAttribute('aria-label') || e.getAttribute('placeholder'))
+                            };
+                          }).filter(function(e) { return e.name || e.id || e.label; });
                           var controls = Array.from(document.querySelectorAll('button,input[type=submit],input[type=button]'))
                             .map(function(e) { return clean(e.innerText || e.value || e.getAttribute('aria-label')); })
                             .filter(Boolean);
-                          return JSON.stringify({title: document.title, url: safePath(location.href), forms: forms, buttons: controls});
+                          return JSON.stringify({title: document.title, url: safePath(location.href), forms: forms, fields: fields, buttons: controls});
                         })()
                     """.trimIndent()
                     web?.evaluateJavascript(script) { raw ->
