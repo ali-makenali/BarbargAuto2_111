@@ -211,8 +211,8 @@ class MainActivity : AppCompatActivity() {
                                   var attempts = 0;
                                   var clicked = false;
                                   var normalize = function(value) {
-                                    return String(value || '').replace(/[\\u064A\\u0649]/g, 'ی')
-                                      .replace(/\\u0643/g, 'ک').replace(/\\s+/g, ' ').trim();
+                                    return String(value || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+                                      .split(' ').filter(Boolean).join(' ');
                                   };
                                   var visible = function(el) {
                                     if (!el || !el.getClientRects().length) return false;
