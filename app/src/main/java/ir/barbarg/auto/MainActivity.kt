@@ -43,19 +43,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openOfficialLoginPage() {
-        try {
-            val intent = Intent(
-                Intent.ACTION_VIEW,
-                android.net.Uri.parse("https://barname.utcms.ir/Barname/Account/Login")
-            )
-            if (intent.resolveActivity(packageManager) != null) {
-                startActivity(intent)
-                notifyPage(true, "صفحه ورود رسمی باربرگ باز شد. ورود را در همان صفحه رسمی انجام دهید.")
-            } else {
-                notifyPage(false, "مرورگر برای بازکردن صفحه رسمی باربرگ پیدا نشد.")
+        val web = dashboard
+        if (web == null) {
+            notifyPage(false, "نمایشگر داخلی برنامه آماده نیست.")
+            return
+        }
+        web.post {
+            try {
+                // Keep the official login and its cookies in this app's WebView session.
+                // Never expose the local JavaScript bridge to the remote UTCMS origin.
+                web.removeJavascriptInterface("BarbargNative")
+                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                web.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
+            } catch (e: Exception) {
+                notifyPage(false, "بازکردن صفحه ورود رسمی ناموفق بود: " + (e.message ?: ""))
             }
-        } catch (e: Exception) {
-            notifyPage(false, "بازکردن صفحه ورود رسمی ناموفق بود: " + (e.message ?: ""))
         }
     }
 
@@ -69,8 +71,25 @@ class MainActivity : AppCompatActivity() {
             settings.allowUniversalAccessFromFileURLs = false
             addJavascriptInterface(UtcmsBridge(), "BarbargNative")
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, url: String) =
-                    !url.startsWith("file:///android_asset/")
+                override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                    val uri = android.net.Uri.parse(url)
+                    val localDashboard = url.startsWith("file:///android_asset/")
+                    val officialUtcms = uri.scheme == "https" && uri.host == "barname.utcms.ir"
+                    // Allow only the bundled dashboard and the official UTCMS origin.
+                    // Other top-level destinations are blocked to prevent bridge exposure
+                    // or accidental navigation to an untrusted site.
+                    return !(localDashboard || officialUtcms)
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    if (url.startsWith("file:///android_asset/")) {
+                        // Restore the native bridge only on the trusted local dashboard.
+                        view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
+                    } else if (url.startsWith("https://barname.utcms.ir/")) {
+                        android.webkit.CookieManager.getInstance().flush()
+                    }
+                }
             }
         }
         dashboard = web
@@ -81,50 +100,7 @@ class MainActivity : AppCompatActivity() {
     private inner class UtcmsBridge {
         @JavascriptInterface
         fun openOfficialBarbarg() {
-            runOnUiThread {
-                try {
-                    // Prefer the package verified from the supplied official APK.
-                    // If the device has a differently branded/packaged release, discover
-                    // its launcher by the visible app label rather than guessing classes.
-                    val preferred = packageManager.getLaunchIntentForPackage("com.transport")
-                    val launchIntent = preferred ?: packageManager.queryIntentActivities(
-                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-                    ).firstOrNull { resolveInfo ->
-                        val label = resolveInfo.loadLabel(packageManager)?.toString()?.lowercase() ?: ""
-                        label.contains("باربرگ") || label.contains("baarbarg") || label.contains("barbarg")
-                    }?.let { resolveInfo ->
-                        Intent(Intent.ACTION_MAIN)
-                            .addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setClassName(
-                                resolveInfo.activityInfo.packageName,
-                                resolveInfo.activityInfo.name
-                            )
-                    }
-
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(launchIntent)
-                        notifyPage(true, "اپلیکیشن باربرگ در حال بازشدن است.")
-                    } else {
-                        // Fallback: open the official login page when the native app
-                        // is absent or its package/launcher differs on this device.
-                        val webIntent = Intent(
-                            Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://barname.utcms.ir/Barname/Account/Login")
-                        )
-                        if (webIntent.resolveActivity(packageManager) != null) {
-                            startActivity(webIntent)
-                            notifyPage(true, "اپلیکیشن رسمی پیدا نشد؛ صفحه ورود رسمی باربرگ در مرورگر باز شد.")
-                        } else {
-                            notifyPage(false, "نه اپلیکیشن رسمی باربرگ و نه مرورگر قابل اجرا پیدا نشد.")
-                        }
-                    }
-                } catch (e: SecurityException) {
-                    notifyPage(false, "اجازه اجرای اپلیکیشن باربرگ وجود ندارد.")
-                } catch (e: Exception) {
-                    notifyPage(false, "بازکردن باربرگ ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
-                }
-            }
+            runOnUiThread { openOfficialLoginPage() }
         }
 
         @JavascriptInterface
