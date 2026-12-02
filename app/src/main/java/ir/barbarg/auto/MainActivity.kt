@@ -214,7 +214,7 @@ class MainActivity : AppCompatActivity() {
                                     var textOf = function(el) {
                                       return ((el.innerText || el.textContent || '') + ' ' +
                                         (el.getAttribute('aria-label') || '') + ' ' +
-                                        (el.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim();
+                                        (el.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
                                     };
                                     var visible = function(el) {
                                       if (!el || !el.getClientRects().length) return false;
@@ -226,7 +226,7 @@ class MainActivity : AppCompatActivity() {
                                     ).filter(visible);
                                     var target = candidates.find(function(el) {
                                       var t = textOf(el);
-                                      return /باربرگ\\s*حقیقی/.test(t) && t.length < 100;
+                                      return /باربرگ\s*حقیقی/.test(t) && t.length < 100;
                                     });
                                     if (target) {
                                       var clickable = target.closest('a,button,[role="button"]') || target;
