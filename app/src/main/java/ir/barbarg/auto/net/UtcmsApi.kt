@@ -12,23 +12,16 @@ import java.net.URL
 /**
  * UTCMS.BOL.WS.V3.0 JSON/REST client.
  *
- * ITMFreighter.asmx handles user registration/OTP.
- * ITMBOL.asmx handles BOL issue, start, tracking and end operations.
+ * ITMBOL.asmx exposes BOL issue, start, tracking and end operations.
  * Server-side licence, vehicle, driver and GPS checks remain authoritative.
  */
 class UtcmsApi {
     companion object {
-        const val FREIGHTER_BASE = "https://services2.sipaad.ir/ITMFreighter.asmx/"
         const val BOL_BASE = "https://services2.sipaad.ir/ITMBOL.asmx/"
 
         private const val CONNECT_TIMEOUT_MS = 20_000
         private const val READ_TIMEOUT_MS = 30_000
 
-        private val freighterMethods = setOf(
-            "WS39_RegUserGenerateOTP",
-            "WS40_RegUserAuthenticateOTP",
-            "WS21_GetRegisterUserInfo"
-        )
         private val bolMethods = setOf(
             "WS01_InsertBOL",
             "WS03_StartBOL",
@@ -83,63 +76,6 @@ class UtcmsApi {
         val method = baseInfoMethods[kind]
             ?: return reject(account, "نوع اطلاعات پایه ناشناخته است")
         return call(method, account, JSONObject())
-    }
-
-    /** WS39: NaCode is a string and MobileNo is a 64-bit integer. */
-    suspend fun generateOtp(
-        account: Account,
-        nationalCode: String,
-        mobile: String
-    ): ApiResult {
-        if (!isValidNationalCode(nationalCode)) {
-            return reject(account, "کد ملی راننده باید ۱۰ رقم معتبر باشد")
-        }
-        val mobileNumber = mobile.toLongOrNull()
-        if (mobile.length != 11 || !mobile.startsWith("09") || mobileNumber == null) {
-            return reject(account, "شماره موبایل باید ۱۱ رقم و با 09 شروع شود")
-        }
-
-        val body = JSONObject()
-            .put("NaCode", nationalCode)
-            .put("MobileNo", mobileNumber)
-        return call("WS39_RegUserGenerateOTP", account, body)
-    }
-
-    /** WS40: OTPCode is an integer; the V3 guide specifies four digits. */
-    suspend fun authenticateOtp(
-        account: Account,
-        idNo: Int,
-        otp: String
-    ): ApiResult {
-        val otpNumber = otp.toIntOrNull()
-        if (idNo <= 0) return reject(account, "شناسه کاربر نامعتبر است")
-        if (otp.length != 4 || otpNumber == null) {
-            return reject(account, "کد یک‌بارمصرف باید دقیقاً ۴ رقم باشد")
-        }
-
-        val body = JSONObject()
-            .put("IDNo", idNo)
-            .put("OTPCode", otpNumber)
-        return call("WS40_RegUserAuthenticateOTP", account, body)
-    }
-
-    /** WS21: confirms the authenticated national-code/mobile pair and returns the registered role. */
-    suspend fun getRegisterUserInfo(
-        account: Account,
-        nationalCode: String,
-        mobile: String
-    ): ApiResult {
-        if (!isValidNationalCode(nationalCode)) {
-            return reject(account, "کد ملی راننده باید ۱۰ رقم معتبر باشد")
-        }
-        val mobileNumber = mobile.toLongOrNull()
-        if (mobile.length != 11 || !mobile.startsWith("09") || mobileNumber == null) {
-            return reject(account, "شماره موبایل ثبت‌شده معتبر نیست")
-        }
-        val body = JSONObject()
-            .put("NaCode", nationalCode)
-            .put("MobileNo", mobileNumber)
-        return call("WS21_GetRegisterUserInfo", account, body)
     }
 
     /**
