@@ -200,49 +200,56 @@ class MainActivity : AppCompatActivity() {
                             """.trimIndent()
                             view.evaluateJavascript(script, null)
                         }
-                        if (url.startsWith("https://barname.utcms.ir/")) {
-                            // After the user completes the official login, open the
-                            // hamburger menu and choose the real-person bill workflow.
-                            // This does not submit credentials or bypass CAPTCHA.
+                        val loginPath = url.contains("/Barname/Account/Login", ignoreCase = true)
+                        if (!loginPath && url.startsWith("https://barname.utcms.ir/")) {
+                            // Wait for the authenticated page, open the hamburger menu,
+                            // then select the third menu entry: «بارنامه حقیقی».
                             val menuScript = """
                                 (function() {
-                                  if (window.__barbargRealBillMenuWatcher) return;
+                                  if (window.__barbargRealBillMenuWatcher) return 'WATCHER_ALREADY_RUNNING';
                                   window.__barbargRealBillMenuWatcher = true;
                                   var attempts = 0;
+                                  var clicked = false;
+                                  var normalize = function(value) {
+                                    return String(value || '').replace(/[\\u064A\\u0649]/g, 'ی')
+                                      .replace(/\\u0643/g, 'ک').replace(/\\s+/g, ' ').trim();
+                                  };
+                                  var visible = function(el) {
+                                    if (!el || !el.getClientRects().length) return false;
+                                    var s = getComputedStyle(el);
+                                    return s.display !== 'none' && s.visibility !== 'hidden';
+                                  };
+                                  var label = function(el) {
+                                    return normalize((el.innerText || el.textContent || '') + ' ' +
+                                      (el.getAttribute('aria-label') || '') + ' ' +
+                                      (el.getAttribute('title') || ''));
+                                  };
                                   var timer = setInterval(function() {
                                     attempts++;
-                                    var textOf = function(el) {
-                                      return ((el.innerText || el.textContent || '') + ' ' +
-                                        (el.getAttribute('aria-label') || '') + ' ' +
-                                        (el.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
-                                    };
-                                    var visible = function(el) {
-                                      if (!el || !el.getClientRects().length) return false;
-                                      var s = getComputedStyle(el);
-                                      return s.display !== 'none' && s.visibility !== 'hidden';
-                                    };
+                                    if (clicked) { clearInterval(timer); return; }
                                     var candidates = Array.prototype.slice.call(
-                                      document.querySelectorAll('a,button,[role="button"],li,span,div')
+                                      document.querySelectorAll('a,button,[role="button"],[role="menuitem"],li')
                                     ).filter(visible);
                                     var target = candidates.find(function(el) {
-                                      var t = textOf(el);
-                                      return /باربرگ\s*حقیقی/.test(t) && t.length < 100;
+                                      var t = label(el);
+                                      return /بارنامه\\s*حقیقی/.test(t) || /باربرگ\\s*حقیقی/.test(t);
                                     });
                                     if (target) {
-                                      var clickable = target.closest('a,button,[role="button"]') || target;
+                                      var clickable = target.closest('a,button,[role="button"],[role="menuitem"]') || target;
                                       clickable.click();
+                                      clicked = true;
                                       clearInterval(timer);
                                       window.__barbargRealBillMenuWatcher = false;
+                                      window.__barbargMenuOpened = false;
                                       return;
                                     }
                                     var menu = document.querySelector(
-                                      'button.navbar-toggler, .navbar-toggler, .menu-toggle, .sidebar-toggle, ' +
-                                      '[aria-label*="menu" i], [title*="menu" i], [aria-label*="منو"], [title*="منو"]'
+                                      'button.navbar-toggler,.navbar-toggler,.menu-toggle,.sidebar-toggle,' +
+                                      '[aria-label*="menu" i],[title*="menu" i],[aria-label*="منو"],[title*="منو"]'
                                     );
                                     if (!menu) {
                                       menu = candidates.find(function(el) {
-                                        var t = textOf(el);
-                                        return /^(منو|menu|☰|≡)$/.test(t) ||
+                                        return /^(منو|menu|☰|≡)$/.test(label(el)) ||
                                           el.classList.contains('hamburger') ||
                                           el.classList.contains('hamburger-menu');
                                       });
@@ -251,12 +258,34 @@ class MainActivity : AppCompatActivity() {
                                       menu.click();
                                       window.__barbargMenuOpened = true;
                                     }
-                                    if (attempts >= 60) {
+                                    // If the menu has no readable label, use its third
+                                    // visible navigation entry only after the menu is open.
+                                    if (window.__barbargMenuOpened && attempts > 2) {
+                                      var navItems = Array.prototype.slice.call(
+                                        document.querySelectorAll(
+                                          '[role="menu"] a,[role="menu"] [role="menuitem"],' +
+                                          '.sidebar a,.offcanvas a,.navbar-collapse a,nav a'
+                                        )
+                                      ).filter(visible);
+                                      if (navItems.length >= 3) {
+                                        var third = navItems[2];
+                                        if (!/^(منو|menu)$/i.test(label(third))) {
+                                          third.click();
+                                          clicked = true;
+                                          clearInterval(timer);
+                                          window.__barbargRealBillMenuWatcher = false;
+                                          window.__barbargMenuOpened = false;
+                                          return;
+                                        }
+                                      }
+                                    }
+                                    if (attempts >= 90) {
                                       clearInterval(timer);
                                       window.__barbargRealBillMenuWatcher = false;
                                       window.__barbargMenuOpened = false;
                                     }
                                   }, 1000);
+                                  return 'REAL_BILL_MENU_WATCHER_STARTED';
                                 })();
                             """.trimIndent()
                             view.evaluateJavascript(menuScript, null)
