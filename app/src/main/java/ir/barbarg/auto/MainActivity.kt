@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openOfficialLoginPage(driverNationalCode: String = "") {
-        if (driverNationalCode.matches(Regex("\\d{10}"))) pendingDriverNationalCode = driverNationalCode
+        pendingDriverNationalCode = driverNationalCode.takeIf { it.matches(Regex("\\d{10}")) } ?: ""
         val root = contentRoot
         val dashboardWeb = dashboard
         if (root == null || dashboardWeb == null) {
