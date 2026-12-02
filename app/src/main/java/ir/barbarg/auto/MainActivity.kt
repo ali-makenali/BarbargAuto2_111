@@ -32,7 +32,7 @@ class MainActivity : AppCompatActivity() {
         localDb = LocalDatabase(this)
         supabaseSession = SupabaseSession(this)
         lastTraceCode = localDb.latestIssuedTrace()
-        // ورود به خود اپلیکیشن آزاد است؛ احراز هویت UTCMS فقط هنگام اولین عملیات صدور انجام می‌شود.
+        // داشبورد بدون ورود داخلی اجرا می‌شود؛ ورود رسمی از صفحه سامانه انجام می‌شود.
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -150,6 +150,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { openOfficialLoginPage() }
         }
 
+        @JavascriptInterface
         fun getBolHistory(): String =
             try { localDb.bolHistory().toString() } catch (_: Exception) { "[]" }
 
@@ -167,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         fun issueBol(json: String) {
             runOnUiThread {
                 openOfficialLoginPage()
-                notifyPage(false, "احراز هویت قدیمی با کد شرکت/رمز وب‌سرویس و OTP حذف شده است. اتصال صدور به نشست رسمی راننده هنوز تکمیل نشده؛ هیچ درخواست صدوری ارسال نشد.")
+                notifyPage(false, "روش ورود قبلی حذف شده است. اتصال صدور به نشست رسمی راننده هنوز تکمیل نشده؛ هیچ درخواست صدوری ارسال نشد.")
             }
         }
 
@@ -175,8 +176,6 @@ class MainActivity : AppCompatActivity() {
         fun sendTrack() = runGpsOperation("ثبت موقعیت")
         fun endTransport(receiptNo: Int, receiptTime: Int) = runGpsOperation("پایان حمل")
     }
-
-    private fun syncLocalRecord    }
 
     private fun syncLocalRecord(type: String, key: String, record: JSONObject) {
         val entity = when (type) {
