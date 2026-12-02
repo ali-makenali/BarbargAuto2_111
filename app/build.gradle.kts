@@ -13,8 +13,8 @@ android {
         applicationId = "ir.barbarg.auto"
         minSdk = 23
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.2.1"
+        versionCode = 6
+        versionName = "2.2.2"
         // Supabase publishable key is designed for client use; RLS protects user data.
         buildConfigField("String", "SUPABASE_URL", "\"https://ufejrknhkwrtvfesxbbp.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_2NKIDYuRSCD4KFyFgW7RdA_TIuNr1r9\"")
