@@ -7,6 +7,10 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.webkit.WebResourceRequest
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -25,6 +29,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var localDb: LocalDatabase
     private lateinit var supabaseSession: SupabaseSession
     private var dashboard: WebView? = null
+    private var contentRoot: FrameLayout? = null
+    private var officialLoginView: WebView? = null
     private var lastTraceCode = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,32 +42,85 @@ class MainActivity : AppCompatActivity() {
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val web = dashboard
-                if (web != null && web.canGoBack()) web.goBack() else finish()
+                val login = officialLoginView
+                if (login != null && login.visibility == View.VISIBLE) {
+                    if (login.canGoBack()) {
+                        login.goBack()
+                    } else {
+                        login.visibility = View.GONE
+                        dashboard?.visibility = View.VISIBLE
+                    }
+                    return
+                }
+                finish()
             }
         })
     }
 
     private fun openOfficialLoginPage() {
-        val web = dashboard
-        if (web == null) {
+        val root = contentRoot
+        val dashboardWeb = dashboard
+        if (root == null || dashboardWeb == null) {
             notifyPage(false, "نمایشگر داخلی برنامه آماده نیست.")
             return
         }
-        web.post {
-            try {
-                // Keep the official login and its cookies in this app's WebView session.
-                // Never expose the local JavaScript bridge to the remote UTCMS origin.
-                web.removeJavascriptInterface("BarbargNative")
-                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
-                web.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
-            } catch (e: Exception) {
-                notifyPage(false, "بازکردن صفحه ورود رسمی ناموفق بود: " + (e.message ?: ""))
+
+        try {
+            // Keep the dashboard WebView and its native bridge isolated from the
+            // official website. The official site runs in a separate WebView
+            // without any JavaScript interface.
+            android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+            val loginWeb = officialLoginView ?: WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest
+                    ): Boolean {
+                        val uri = request.url
+                        return !(uri.scheme == "https" && uri.host == "barname.utcms.ir")
+                    }
+
+                    @Suppress("DEPRECATION")
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                        val uri = android.net.Uri.parse(url)
+                        return !(uri.scheme == "https" && uri.host == "barname.utcms.ir")
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        super.onPageFinished(view, url)
+                        android.webkit.CookieManager.getInstance().flush()
+                    }
+                }
+            }.also { created ->
+                root.addView(
+                    created,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                officialLoginView = created
             }
+
+            android.webkit.CookieManager.getInstance()
+                .setAcceptThirdPartyCookies(loginWeb, true)
+            dashboardWeb.visibility = View.GONE
+            loginWeb.visibility = View.VISIBLE
+            if (loginWeb.url.isNullOrBlank()) {
+                loginWeb.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
+            }
+        } catch (e: Exception) {
+            dashboardWeb.visibility = View.VISIBLE
+            notifyPage(false, "بازکردن صفحه ورود رسمی ناموفق بود: " + (e.message ?: ""))
         }
     }
 
     private fun openDashboard() {
+        val root = FrameLayout(this)
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -72,32 +131,39 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(UtcmsBridge(), "BarbargNative")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                    val uri = android.net.Uri.parse(url)
-                    val localDashboard = url.startsWith("file:///android_asset/")
-                    val officialUtcms = uri.scheme == "https" && uri.host == "barname.utcms.ir"
-                    // Allow only the bundled dashboard and the official UTCMS origin.
-                    // Other top-level destinations are blocked to prevent bridge exposure
-                    // or accidental navigation to an untrusted site.
-                    return !(localDashboard || officialUtcms)
+                    // The bridged dashboard must never navigate to a remote origin.
+                    return !url.startsWith("file:///android_asset/")
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): Boolean {
+                    return !request.url.toString().startsWith("file:///android_asset/")
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
                     if (url.startsWith("file:///android_asset/")) {
-                        // Restore the native bridge only on the trusted local dashboard.
                         view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
-                    } else if (url.startsWith("https://barname.utcms.ir/")) {
-                        android.webkit.CookieManager.getInstance().flush()
                     }
                 }
             }
         }
         dashboard = web
-        setContentView(web)
+        contentRoot = root
+        root.addView(
+            web,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(root)
         web.loadUrl("file:///android_asset/index.html")
     }
 
-    private inner class UtcmsBridge {
+    inner class UtcmsBridge {
         @JavascriptInterface
         fun openOfficialBarbarg() {
             runOnUiThread { openOfficialLoginPage() }
@@ -148,8 +214,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
         fun startTransport() = runGpsOperation("شروع حمل")
+
+        @JavascriptInterface
         fun sendTrack() = runGpsOperation("ثبت موقعیت")
+
+        @JavascriptInterface
         fun endTransport(receiptNo: Int, receiptTime: Int) = runGpsOperation("پایان حمل")
     }
 
@@ -282,6 +353,10 @@ class MainActivity : AppCompatActivity() {
         dashboard?.stopLoading()
         dashboard?.removeJavascriptInterface("BarbargNative")
         dashboard?.destroy()
+        officialLoginView?.stopLoading()
+        officialLoginView?.destroy()
+        officialLoginView = null
+        contentRoot = null
         super.onDestroy()
     }
 }
