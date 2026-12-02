@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private var contentRoot: FrameLayout? = null
     private var officialLoginView: WebView? = null
     private var lastTraceCode = ""
+    private var pendingDriverNationalCode = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,7 +58,8 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun openOfficialLoginPage() {
+    private fun openOfficialLoginPage(driverNationalCode: String = "") {
+        if (driverNationalCode.matches(Regex("\\d{10}"))) pendingDriverNationalCode = driverNationalCode
         val root = contentRoot
         val dashboardWeb = dashboard
         if (root == null || dashboardWeb == null) {
@@ -93,6 +95,31 @@ class MainActivity : AppCompatActivity() {
                     override fun onPageFinished(view: WebView, url: String) {
                         super.onPageFinished(view, url)
                         android.webkit.CookieManager.getInstance().flush()
+                        val nationalCode = pendingDriverNationalCode
+                        if (url.startsWith("https://barname.utcms.ir/") &&
+                            nationalCode.matches(Regex("\\d{10}"))) {
+                            val value = JSONObject.quote(nationalCode)
+                            val script = """
+                                (function() {
+                                  var code = $value;
+                                  var inputs = Array.prototype.slice.call(
+                                    document.querySelectorAll('input:not([type=password]):not([type=hidden]):not([type=submit])')
+                                  );
+                                  var target = inputs.find(function(el) {
+                                    var labels = el.labels ? Array.prototype.map.call(el.labels, function(x) { return x.innerText || ''; }).join(' ') : '';
+                                    var attrs = [el.id, el.name, el.placeholder, el.getAttribute('aria-label'), labels].join(' ');
+                                    return /(national|username|user.?code|melli|کد.?ملی|شناسه.?ملی)/i.test(attrs);
+                                  }) || inputs.find(function(el) { return el.maxLength === 10; });
+                                  if (!target) return 'NATIONAL_CODE_FIELD_NOT_FOUND';
+                                  var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                                  setter.call(target, code);
+                                  target.dispatchEvent(new Event('input', {bubbles:true}));
+                                  target.dispatchEvent(new Event('change', {bubbles:true}));
+                                  return 'NATIONAL_CODE_FILLED';
+                                })();
+                            """.trimIndent()
+                            view.evaluateJavascript(script, null)
+                        }
                     }
                 }
             }.also { created ->
@@ -189,7 +216,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun connectService(nationalCode: String, mobile: String) {
-            runOnUiThread { openOfficialLoginPage() }
+            runOnUiThread { openOfficialLoginPage(nationalCode) }
         }
 
         @JavascriptInterface
@@ -209,8 +236,12 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun issueBol(json: String) {
             runOnUiThread {
-                openOfficialLoginPage()
-                notifyPage(false, "روش ورود قبلی حذف شده است. اتصال صدور به نشست رسمی راننده هنوز تکمیل نشده؛ هیچ درخواست صدوری ارسال نشد.")
+                val nationalCode = try { JSONObject(json).optString("DriverNationalCode") } catch (_: Exception) { "" }
+                openOfficialLoginPage(nationalCode)
+                notifyPage(false, if (nationalCode.matches(Regex("\\d{10}")))
+                    "کد ملی راننده انتخاب‌شده به صفحه ورود رسمی منتقل شد؛ ورود و تأیید نهایی را در سامانه انجام دهید. درخواست صدور هنوز ارسال نشده است."
+                else
+                    "کد ملی معتبر راننده در اطلاعات انتخاب‌شده پیدا نشد؛ ابتدا راننده را انتخاب و اطلاعاتش را ذخیره کنید.")
             }
         }
 
