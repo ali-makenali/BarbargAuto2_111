@@ -232,7 +232,7 @@ class MainActivity : AppCompatActivity() {
                                     ).filter(visible);
                                     var target = candidates.find(function(el) {
                                       var t = label(el);
-                                      return /بارنامه\\s*حقیقی/.test(t) || /باربرگ\\s*حقیقی/.test(t);
+                                      return /بارنامه *حقیقی/.test(t) || /باربرگ *حقیقی/.test(t);
                                     });
                                     if (target) {
                                       var clickable = target.closest('a,button,[role="button"],[role="menuitem"]') || target;
