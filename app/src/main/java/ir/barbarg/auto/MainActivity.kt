@@ -200,6 +200,67 @@ class MainActivity : AppCompatActivity() {
                             """.trimIndent()
                             view.evaluateJavascript(script, null)
                         }
+                        if (url.startsWith("https://barname.utcms.ir/")) {
+                            // After the user completes the official login, open the
+                            // hamburger menu and choose the real-person bill workflow.
+                            // This does not submit credentials or bypass CAPTCHA.
+                            val menuScript = """
+                                (function() {
+                                  if (window.__barbargRealBillMenuWatcher) return;
+                                  window.__barbargRealBillMenuWatcher = true;
+                                  var attempts = 0;
+                                  var timer = setInterval(function() {
+                                    attempts++;
+                                    var textOf = function(el) {
+                                      return ((el.innerText || el.textContent || '') + ' ' +
+                                        (el.getAttribute('aria-label') || '') + ' ' +
+                                        (el.getAttribute('title') || '')).replace(/\\s+/g, ' ').trim();
+                                    };
+                                    var visible = function(el) {
+                                      if (!el || !el.getClientRects().length) return false;
+                                      var s = getComputedStyle(el);
+                                      return s.display !== 'none' && s.visibility !== 'hidden';
+                                    };
+                                    var candidates = Array.prototype.slice.call(
+                                      document.querySelectorAll('a,button,[role="button"],li,span,div')
+                                    ).filter(visible);
+                                    var target = candidates.find(function(el) {
+                                      var t = textOf(el);
+                                      return /باربرگ\\s*حقیقی/.test(t) && t.length < 100;
+                                    });
+                                    if (target) {
+                                      var clickable = target.closest('a,button,[role="button"]') || target;
+                                      clickable.click();
+                                      clearInterval(timer);
+                                      window.__barbargRealBillMenuWatcher = false;
+                                      return;
+                                    }
+                                    var menu = document.querySelector(
+                                      'button.navbar-toggler, .navbar-toggler, .menu-toggle, .sidebar-toggle, ' +
+                                      '[aria-label*="menu" i], [title*="menu" i], [aria-label*="منو"], [title*="منو"]'
+                                    );
+                                    if (!menu) {
+                                      menu = candidates.find(function(el) {
+                                        var t = textOf(el);
+                                        return /^(منو|menu|☰|≡)$/.test(t) ||
+                                          el.classList.contains('hamburger') ||
+                                          el.classList.contains('hamburger-menu');
+                                      });
+                                    }
+                                    if (menu && !window.__barbargMenuOpened) {
+                                      menu.click();
+                                      window.__barbargMenuOpened = true;
+                                    }
+                                    if (attempts >= 60) {
+                                      clearInterval(timer);
+                                      window.__barbargRealBillMenuWatcher = false;
+                                      window.__barbargMenuOpened = false;
+                                    }
+                                  }, 1000);
+                                })();
+                            """.trimIndent()
+                            view.evaluateJavascript(menuScript, null)
+                        }
                     }
                 }
             }.also { created ->
