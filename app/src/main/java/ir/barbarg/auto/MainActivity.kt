@@ -10,6 +10,17 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.EditText
+import android.text.InputType
+import android.app.AlertDialog
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import java.security.KeyStore
 import android.webkit.WebResourceRequest
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -33,6 +44,67 @@ class MainActivity : AppCompatActivity() {
     private var officialLoginView: WebView? = null
     private var lastTraceCode = ""
     private var pendingDriverNationalCode = ""
+    private val credentialPrefs by lazy { getSharedPreferences("barname_credentials", MODE_PRIVATE) }
+
+    private fun credentialKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "barname_driver_password_key"
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+
+    private fun saveDriverPassword(password: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, credentialKey())
+        val encrypted = cipher.doFinal(password.toByteArray(Charsets.UTF_8))
+        credentialPrefs.edit()
+            .putString("password_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString("password_data", Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
+    }
+
+    private fun readDriverPassword(): String {
+        val iv = credentialPrefs.getString("password_iv", null) ?: return ""
+        val data = credentialPrefs.getString("password_data", null) ?: return ""
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, credentialKey(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) { "" }
+    }
+
+    private fun requestDriverPassword(nationalCode: String) {
+        if (readDriverPassword().isNotBlank()) {
+            openOfficialLoginPage(nationalCode)
+            return
+        }
+        val input = EditText(this).apply {
+            hint = "رمز مشترک رانندگان"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("ذخیره رمز ورود باربرگ")
+            .setMessage("رمز مشترک رانندگان را یک‌بار وارد کنید. رمز به‌صورت رمزنگاری‌شده روی همین دستگاه ذخیره می‌شود.")
+            .setView(input)
+            .setPositiveButton("ذخیره و ادامه") { _, _ ->
+                val password = input.text?.toString().orEmpty()
+                if (password.isNotBlank()) {
+                    try {
+                        saveDriverPassword(password)
+                        openOfficialLoginPage(nationalCode)
+                    } catch (_: Exception) {
+                        notifyPage(false, "ذخیره امن رمز ممکن نشد.")
+                    }
+                } else notifyPage(false, "رمز خالی ذخیره نشد.")
+            }
+            .setNegativeButton("فعلاً نه", null).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,6 +174,7 @@ class MainActivity : AppCompatActivity() {
                             val script = """
                                 (function() {
                                   var code = $value;
+                                  var password = ${JSONObject.quote(readDriverPassword())};
                                   var inputs = Array.prototype.slice.call(
                                     document.querySelectorAll('input:not([type=password]):not([type=hidden]):not([type=submit])')
                                   );
@@ -115,7 +188,14 @@ class MainActivity : AppCompatActivity() {
                                   setter.call(target, code);
                                   target.dispatchEvent(new Event('input', {bubbles:true}));
                                   target.dispatchEvent(new Event('change', {bubbles:true}));
-                                  return 'NATIONAL_CODE_FILLED';
+                                  var passwordField = document.querySelector('input[type="password"]');
+                                  if (passwordField && password) {
+                                    var passwordSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                                    passwordSetter.call(passwordField, password);
+                                    passwordField.dispatchEvent(new Event('input', {bubbles:true}));
+                                    passwordField.dispatchEvent(new Event('change', {bubbles:true}));
+                                  }
+                                  return passwordField && password ? 'LOGIN_FIELDS_FILLED' : 'NATIONAL_CODE_FILLED';
                                 })();
                             """.trimIndent()
                             view.evaluateJavascript(script, null)
@@ -216,7 +296,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun connectService(nationalCode: String, mobile: String) {
-            runOnUiThread { openOfficialLoginPage(nationalCode) }
+            runOnUiThread { requestDriverPassword(nationalCode) }
         }
 
         @JavascriptInterface
@@ -237,7 +317,7 @@ class MainActivity : AppCompatActivity() {
         fun issueBol(json: String) {
             runOnUiThread {
                 val nationalCode = try { JSONObject(json).optString("DriverNationalCode") } catch (_: Exception) { "" }
-                openOfficialLoginPage(nationalCode)
+                requestDriverPassword(nationalCode)
                 notifyPage(false, if (nationalCode.matches(Regex("\\d{10}")))
                     "کد ملی راننده انتخاب‌شده به صفحه ورود رسمی منتقل شد؛ ورود و تأیید نهایی را در سامانه انجام دهید. درخواست صدور هنوز ارسال نشده است."
                 else
