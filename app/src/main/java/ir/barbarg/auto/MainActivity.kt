@@ -203,7 +203,7 @@ class MainActivity : AppCompatActivity() {
                         val loginPath = url.contains("/Barname/Account/Login", ignoreCase = true)
                         if (!loginPath && url.startsWith("https://barname.utcms.ir/")) {
                             // Wait for the authenticated page, open the hamburger menu,
-                            // then select the third menu entry: «بارنامه حقیقی».
+                            // then select the fourth menu entry: «بارنامه حقیقی».
                             val menuScript = """
                                 (function() {
                                   if (window.__barbargRealBillMenuWatcher) return 'WATCHER_ALREADY_RUNNING';
@@ -279,7 +279,7 @@ class MainActivity : AppCompatActivity() {
                                     var target = matches[0];
                                     return target.closest('a,button,[role="button"],[role="menuitem"]') || target;
                                   };
-                                  var findThirdMenuItem = function() {
+                                  var findFourthMenuItem = function() {
                                     var roots = Array.from(document.querySelectorAll(
                                       '[role="menu"],.sidebar,.offcanvas,.navbar-collapse,nav,ul'
                                     )).filter(visible);
@@ -292,8 +292,8 @@ class MainActivity : AppCompatActivity() {
                                       rows = rows.filter(function(el) {
                                         return !/^(منو|menu)$/.test(textOf(el));
                                       });
-                                      if (rows.length >= 3) {
-                                        var row = rows[2];
+                                      if (rows.length >= 4) {
+                                        var row = rows[3];
                                         return row.matches('a,button,[role="menuitem"],[role="button"]')
                                           ? row
                                           : (row.querySelector('a,button,[role="menuitem"],[role="button"]') || row);
@@ -325,9 +325,9 @@ class MainActivity : AppCompatActivity() {
                                     }
 
                                     if (menuWasOpened && attempts >= 3) {
-                                      var third = findThirdMenuItem();
-                                      if (third) {
-                                        clickLikeUser(third);
+                                      var fourth = findFourthMenuItem();
+                                      if (fourth) {
+                                        clickLikeUser(fourth);
                                         completed = true;
                                         clearInterval(timer);
                                         window.__barbargRealBillMenuWatcher = false;
