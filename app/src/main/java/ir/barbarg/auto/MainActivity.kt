@@ -307,6 +307,7 @@ class MainActivity : AppCompatActivity() {
                                       return;
                                     }
                                     var exact = findRealBill();
+                                    if (exact && !menuOpened) menuOpened = true;
                                     if (exact && menuOpened) {
                                       if (click(exact)) {
                                         targetClicked = true;
