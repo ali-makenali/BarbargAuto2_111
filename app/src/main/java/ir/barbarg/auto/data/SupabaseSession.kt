@@ -48,6 +48,28 @@ class SupabaseSession(private val context: Context) {
         } catch (_: Exception) { null }
     }
 
+    suspend fun loadBaseInfo(kind: String): String = withContext(Dispatchers.IO) {
+        val allowed = setOf("goodTypes", "loadingTypes", "packingTypes", "goods", "provinceCities")
+        require(kind in allowed) { "نوع فهرست پشتیبانی نمی‌شود." }
+        val token = validAccessToken() ?: throw IllegalStateException("نشست امن برنامه برقرار نشد.")
+        val response = request("$base/functions/v1/utcms-baseinfo", "POST",
+            JSONObject().put("kind", kind), token)
+        if (response.has("error")) {
+            throw IllegalStateException(response.optString("message").ifBlank {
+                when (response.optString("error")) {
+                    "utcms_service_credentials_not_configured" -> "اعتبارنامه فنی UTCMS در Secrets سرور تنظیم نشده است."
+                    "invalid_session" -> "نشست امن برنامه منقضی شده است."
+                    else -> "دریافت فهرست از UTCMS ناموفق بود: " + response.optString("error")
+                }
+            })
+        }
+        val data = response.opt("data") ?: throw IllegalStateException("پاسخ فهرست UTCMS خالی است.")
+        when (data) {
+            is org.json.JSONArray, is JSONObject -> data.toString()
+            else -> data.toString()
+        }
+    }
+
     private fun validAccessToken(): String? {
         val refresh = decrypt(prefs.getString("refresh", null)) ?: return createAnonymousSession()?.access
         val access = decrypt(prefs.getString("access", null))
