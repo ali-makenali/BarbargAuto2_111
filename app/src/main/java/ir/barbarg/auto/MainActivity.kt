@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private var lastTraceCode = ""
     private var pendingDriverNationalCode = ""
     private val credentialPrefs by lazy { getSharedPreferences("barname_credentials", MODE_PRIVATE) }
+    private val baseInfoPrefs by lazy { getSharedPreferences("barbarg_base_info_cache", MODE_PRIVATE) }
 
     private fun credentialKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -208,138 +209,123 @@ class MainActivity : AppCompatActivity() {
                                 (function() {
                                   if (window.__barbargRealBillMenuWatcher) return 'WATCHER_ALREADY_RUNNING';
                                   window.__barbargRealBillMenuWatcher = true;
-                                  var attempts = 0;
-                                  var menuWasOpened = false;
-                                  var completed = false;
+                                  var attempts = 0, menuOpened = false, targetClicked = false;
+                                  var clickAttempt = 0, originalUrl = location.href;
                                   var norm = function(value) {
                                     return String(value || '').replace(/[\\u200c\\u200f\\u202a-\\u202e]/g, ' ')
-                                      .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
-                                      .replace(/\\s+/g, ' ').trim();
+                                      .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\\s+/g, ' ').trim();
                                   };
                                   var visible = function(el) {
-                                    if (!el || !el.getClientRects().length) return false;
-                                    var s = window.getComputedStyle(el);
+                                    if (!el) return false;
+                                    var s = getComputedStyle(el), r = el.getBoundingClientRect();
                                     return s.display !== 'none' && s.visibility !== 'hidden' &&
-                                      Number(s.opacity || 1) !== 0;
+                                      Number(s.opacity || 1) > 0 && r.width > 1 && r.height > 1 &&
+                                      r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
                                   };
-                                  var textOf = function(el) {
+                                  var label = function(el) {
                                     return norm((el.innerText || el.textContent || '') + ' ' +
                                       (el.getAttribute('aria-label') || '') + ' ' +
                                       (el.getAttribute('title') || ''));
                                   };
-                                  var clickLikeUser = function(el) {
+                                  var click = function(el) {
                                     if (!el) return false;
                                     try {
                                       el.scrollIntoView({block:'center', inline:'nearest'});
-                                      ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(type) {
-                                        el.dispatchEvent(new MouseEvent(type, {
-                                          bubbles:true, cancelable:true, view:window,
-                                          buttons:type.indexOf('down') >= 0 ? 1 : 0
-                                        }));
-                                      });
-                                      if (typeof el.click === 'function') el.click();
+                                      el.click();
                                       return true;
                                     } catch (_) { return false; }
                                   };
+                                  var clickable = function(el) {
+                                    return el && (el.closest('a,button,[role="button"],[role="menuitem"]') || el);
+                                  };
                                   var findMenuButton = function() {
                                     var selectors = [
-                                      'button.navbar-toggler','.navbar-toggler','.menu-toggle',
+                                      '.navbar-toggler','button.navbar-toggler','.menu-toggle',
                                       '.sidebar-toggle','.hamburger','.hamburger-menu',
                                       '[aria-label*="menu" i]','[title*="menu" i]',
                                       '[aria-label*="منو"]','[title*="منو"]',
-                                      'button[data-toggle="collapse"]',
-                                      'button[data-bs-toggle="collapse"]'
+                                      'button:has(.fa-bars)','a:has(.fa-bars)',
+                                      'button:has(i[class*="bars"])','button:has(svg)',
+                                      'button[data-toggle="collapse"]','button[data-bs-toggle="collapse"]'
                                     ];
                                     var found = [];
-                                    selectors.forEach(function(selector) {
-                                      try { found = found.concat(Array.from(document.querySelectorAll(selector))); } catch (_) {}
+                                    selectors.forEach(function(q) {
+                                      try { found = found.concat(Array.from(document.querySelectorAll(q))); } catch (_) {}
                                     });
                                     found = found.filter(visible);
-                                    if (found.length) return found[0];
-                                    return Array.from(document.querySelectorAll('button,a,[role="button"],div,span'))
-                                      .filter(visible).find(function(el) {
-                                        var t = textOf(el);
-                                        return /^(منو|menu|☰|≡)$/.test(t) ||
-                                          /^(بازکردن منو|نمایش منو)$/.test(t);
-                                      }) || null;
+                                    if (found.length) return clickable(found[0]);
+                                    var point = document.elementsFromPoint(Math.max(1, innerWidth - 30), 30);
+                                    for (var i = 0; i < point.length; i++) {
+                                      var candidate = clickable(point[i]);
+                                      if (candidate && visible(candidate) &&
+                                          candidate.getBoundingClientRect().right > innerWidth - 110) return candidate;
+                                    }
+                                    var topRight = Array.from(document.querySelectorAll('button,a,[role="button"],div'))
+                                      .filter(function(el) {
+                                        if (!visible(el)) return false;
+                                        var r = el.getBoundingClientRect();
+                                        return r.top >= 0 && r.top < 100 && r.right > innerWidth - 110 &&
+                                          !!el.querySelector('svg,i,span');
+                                      }).sort(function(a,b) {
+                                        return a.getBoundingClientRect().width - b.getBoundingClientRect().width;
+                                      });
+                                    return topRight.length ? clickable(topRight[0]) : null;
                                   };
-                                  var findExactTarget = function() {
+                                  var findRealBill = function() {
                                     var all = Array.from(document.querySelectorAll(
                                       'a,button,[role="button"],[role="menuitem"],li'
                                     )).filter(visible);
                                     var matches = all.filter(function(el) {
-                                      var t = textOf(el);
+                                      var t = label(el);
                                       return /^(بارنامه حقیقی|باربرگ حقیقی)$/.test(t) ||
-                                        /^(بارنامه حقیقی|باربرگ حقیقی)(\\s|$)/.test(t);
+                                        /^(بارنامه حقیقی|باربرگ حقیقی)\\s/.test(t);
                                     });
                                     if (!matches.length) return null;
                                     matches.sort(function(a,b) {
-                                      return (a.querySelectorAll('*').length - b.querySelectorAll('*').length);
+                                      return a.querySelectorAll('*').length - b.querySelectorAll('*').length;
                                     });
-                                    var target = matches[0];
-                                    return target.closest('a,button,[role="button"],[role="menuitem"]') || target;
+                                    return clickable(matches[0]);
                                   };
-                                  var findFourthMenuItem = function() {
-                                    var roots = Array.from(document.querySelectorAll(
-                                      '[role="menu"],.sidebar,.offcanvas,.navbar-collapse,nav,ul'
-                                    )).filter(visible);
-                                    for (var r = 0; r < roots.length; r++) {
-                                      var root = roots[r];
-                                      var rows = Array.from(root.querySelectorAll(
-                                        ':scope > li,:scope > a,:scope > [role="menuitem"],' +
-                                        'li:has(> a),li:has(> button)'
-                                      )).filter(visible);
-                                      rows = rows.filter(function(el) {
-                                        return !/^(منو|menu)$/.test(textOf(el));
-                                      });
-                                      if (rows.length >= 4) {
-                                        var row = rows[3];
-                                        return row.matches('a,button,[role="menuitem"],[role="button"]')
-                                          ? row
-                                          : (row.querySelector('a,button,[role="menuitem"],[role="button"]') || row);
-                                      }
-                                    }
-                                    return null;
+                                  var pageConfirmed = function() {
+                                    var body = norm(document.body ? document.body.innerText : '');
+                                    return location.href !== originalUrl ||
+                                      /مشخصات فرستنده|اطلاعات بارنامه|نوع فرستنده|مشخصات گیرنده/.test(body);
                                   };
                                   var timer = setInterval(function() {
                                     attempts++;
-                                    if (completed) { clearInterval(timer); return; }
-
-                                    var exact = findExactTarget();
-                                    if (exact) {
-                                      clickLikeUser(exact);
-                                      completed = true;
-                                      clearInterval(timer);
-                                      window.__barbargRealBillMenuWatcher = false;
-                                      window.__barbargRealBillMenuSelected = true;
-                                      return;
-                                    }
-
-                                    if (!menuWasOpened) {
-                                      var menuButton = findMenuButton();
-                                      if (menuButton) {
-                                        clickLikeUser(menuButton);
-                                        menuWasOpened = true;
-                                        window.__barbargMenuOpened = true;
-                                      }
-                                    }
-
-                                    if (menuWasOpened && attempts >= 3) {
-                                      var fourth = findFourthMenuItem();
-                                      if (fourth) {
-                                        clickLikeUser(fourth);
-                                        completed = true;
+                                    if (targetClicked) {
+                                      if (pageConfirmed()) {
                                         clearInterval(timer);
                                         window.__barbargRealBillMenuWatcher = false;
                                         window.__barbargRealBillMenuSelected = true;
-                                        return;
+                                        document.documentElement.setAttribute('data-barbarg-real-bill','confirmed');
+                                      } else if (attempts - clickAttempt >= 20) {
+                                        clearInterval(timer);
+                                        window.__barbargRealBillMenuWatcher = false;
+                                        window.__barbargRealBillMenuFailed = 'گزینه کلیک شد اما صفحه بارنامه حقیقی تأیید نشد';
+                                      }
+                                      return;
+                                    }
+                                    var exact = findRealBill();
+                                    if (exact && menuOpened) {
+                                      if (click(exact)) {
+                                        targetClicked = true;
+                                        clickAttempt = attempts;
+                                        window.__barbargMenuOpened = true;
+                                      }
+                                      return;
+                                    }
+                                    if (!menuOpened) {
+                                      var button = findMenuButton();
+                                      if (button && click(button)) {
+                                        menuOpened = true;
+                                        window.__barbargMenuOpened = true;
                                       }
                                     }
-
                                     if (attempts >= 90) {
                                       clearInterval(timer);
                                       window.__barbargRealBillMenuWatcher = false;
-                                      window.__barbargRealBillMenuFailed = true;
+                                      window.__barbargRealBillMenuFailed = 'منوی اصلی یا گزینه چهارم بارنامه حقیقی پیدا نشد';
                                     }
                                   }, 500);
                                   return 'REAL_BILL_MENU_WATCHER_STARTED';
@@ -400,6 +386,7 @@ class MainActivity : AppCompatActivity() {
                     super.onPageFinished(view, url)
                     if (url.startsWith("file:///android_asset/")) {
                         view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
+                        UtcmsBridge().loadRequiredBaseInfo()
                     }
                 }
             }
@@ -452,7 +439,28 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun loadBaseInfo(kind: String) {
-            notifyBaseInfo(kind, false, "ورود رسمی راننده لازم است؛ دریافت فهرست‌ها هنوز به نشست رسمی متصل نشده است.")
+            val allowed = setOf("goodTypes", "loadingTypes", "packingTypes", "goods", "provinceCities")
+            if (kind !in allowed) {
+                notifyBaseInfo(kind, false, "نوع فهرست در برنامه پشتیبانی نمی‌شود.")
+                return
+            }
+            val cached = baseInfoPrefs.getString(kind, null)
+            val cachedAt = baseInfoPrefs.getLong(kind + "_at", 0L)
+            if (!cached.isNullOrBlank() && System.currentTimeMillis() - cachedAt < 24L * 60L * 60L * 1000L) {
+                notifyBaseInfo(kind, true, cached)
+                return
+            }
+            lifecycleScope.launch {
+                try {
+                    val data = supabaseSession.loadBaseInfo(kind)
+                    baseInfoPrefs.edit().putString(kind, data)
+                        .putLong(kind + "_at", System.currentTimeMillis()).apply()
+                    notifyBaseInfo(kind, true, data)
+                } catch (e: Exception) {
+                    if (!cached.isNullOrBlank()) notifyBaseInfo(kind, true, cached)
+                    else notifyBaseInfo(kind, false, e.message ?: "دریافت فهرست از UTCMS ناموفق بود.")
+                }
+            }
         }
 
         fun loadRequiredBaseInfo() {
