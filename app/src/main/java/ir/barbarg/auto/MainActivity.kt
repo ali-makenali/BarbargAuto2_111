@@ -80,31 +80,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestDriverPassword(nationalCode: String) {
-        if (readDriverPassword().isNotBlank()) {
-            openOfficialLoginPage(nationalCode)
-            return
-        }
-        val input = EditText(this).apply {
-            hint = "رمز مشترک رانندگان"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("ذخیره رمز ورود باربرگ")
-            .setMessage("رمز مشترک رانندگان را یک‌بار وارد کنید. رمز به‌صورت رمزنگاری‌شده روی همین دستگاه ذخیره می‌شود.")
-            .setView(input)
-            .setPositiveButton("ذخیره و ادامه") { _, _ ->
-                val password = input.text?.toString().orEmpty()
-                if (password.isNotBlank()) {
-                    try {
-                        saveDriverPassword(password)
-                        openOfficialLoginPage(nationalCode)
-                    } catch (_: Exception) {
-                        notifyPage(false, "ذخیره امن رمز ممکن نشد.")
-                    }
-                } else notifyPage(false, "رمز خالی ذخیره نشد.")
-            }
-            .setNegativeButton("فعلاً نه", null).show()
+        openOfficialLoginPage(nationalCode)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,231 +108,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openOfficialLoginPage(driverNationalCode: String = "") {
-        pendingDriverNationalCode = driverNationalCode.takeIf { it.matches(Regex("\\d{10}")) } ?: ""
-        val root = contentRoot
-        val dashboardWeb = dashboard
-        if (root == null || dashboardWeb == null) {
-            notifyPage(false, "نمایشگر داخلی برنامه آماده نیست.")
+        val packageName = "com.transport"
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        if (launchIntent == null) {
+            notifyPage(false, "اپلیکیشن رسمی باربرگ با شناسه com.transport پیدا نشد یا نقطه ورود قابل اجرا ندارد. نام بسته برنامه نصب‌شده باید بررسی شود.")
             return
         }
-
         try {
-            // Keep the dashboard WebView and its native bridge isolated from the
-            // official website. The official site runs in a separate WebView
-            // without any JavaScript interface.
-            android.webkit.CookieManager.getInstance().setAcceptCookie(true)
-            val loginWeb = officialLoginView ?: WebView(this).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest
-                    ): Boolean {
-                        val uri = request.url
-                        return !(uri.scheme == "https" && uri.host == "barname.utcms.ir")
-                    }
-
-                    @Suppress("DEPRECATION")
-                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                        val uri = android.net.Uri.parse(url)
-                        return !(uri.scheme == "https" && uri.host == "barname.utcms.ir")
-                    }
-
-                    override fun onPageFinished(view: WebView, url: String) {
-                        super.onPageFinished(view, url)
-                        android.webkit.CookieManager.getInstance().flush()
-                        val nationalCode = pendingDriverNationalCode
-                        if (url.startsWith("https://barname.utcms.ir/") &&
-                            nationalCode.matches(Regex("\\d{10}"))) {
-                            val value = JSONObject.quote(nationalCode)
-                            val script = """
-                                (function() {
-                                  var code = $value;
-                                  var password = ${JSONObject.quote(readDriverPassword())};
-                                  var inputs = Array.prototype.slice.call(
-                                    document.querySelectorAll('input:not([type=password]):not([type=hidden]):not([type=submit])')
-                                  );
-                                  var target = inputs.find(function(el) {
-                                    var labels = el.labels ? Array.prototype.map.call(el.labels, function(x) { return x.innerText || ''; }).join(' ') : '';
-                                    var attrs = [el.id, el.name, el.placeholder, el.getAttribute('aria-label'), labels].join(' ');
-                                    return /(national|username|user.?code|melli|کد.?ملی|شناسه.?ملی)/i.test(attrs);
-                                  }) || inputs.find(function(el) { return el.maxLength === 10; });
-                                  if (!target) return 'NATIONAL_CODE_FIELD_NOT_FOUND';
-                                  var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                                  setter.call(target, code);
-                                  target.dispatchEvent(new Event('input', {bubbles:true}));
-                                  target.dispatchEvent(new Event('change', {bubbles:true}));
-                                  var passwordField = document.querySelector('input[type="password"]');
-                                  if (passwordField && password) {
-                                    var passwordSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                                    passwordSetter.call(passwordField, password);
-                                    passwordField.dispatchEvent(new Event('input', {bubbles:true}));
-                                    passwordField.dispatchEvent(new Event('change', {bubbles:true}));
-                                  }
-                                  return passwordField && password ? 'LOGIN_FIELDS_FILLED' : 'NATIONAL_CODE_FILLED';
-                                })();
-                            """.trimIndent()
-                            view.evaluateJavascript(script, null)
-                        }
-                        val loginPath = url.contains("/Barname/Account/Login", ignoreCase = true)
-                        if (!loginPath && url.startsWith("https://barname.utcms.ir/")) {
-                            // Wait for the authenticated page, open the hamburger menu,
-                            // then select the fourth menu entry: «بارنامه حقیقی».
-                            val menuScript = """
-                                (function() {
-                                  if (window.__barbargRealBillMenuWatcher) return 'WATCHER_ALREADY_RUNNING';
-                                  window.__barbargRealBillMenuWatcher = true;
-                                  var attempts = 0, menuOpened = false, targetClicked = false;
-                                  var clickAttempt = 0, originalUrl = location.href;
-                                  var norm = function(value) {
-                                    return String(value || '').replace(/[\u200c\u200f\u202a-\u202e]/g, ' ')
-                                      .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
-                                  };
-                                  var visible = function(el) {
-                                    if (!el) return false;
-                                    var s = getComputedStyle(el), r = el.getBoundingClientRect();
-                                    return s.display !== 'none' && s.visibility !== 'hidden' &&
-                                      Number(s.opacity || 1) > 0 && r.width > 1 && r.height > 1 &&
-                                      r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
-                                  };
-                                  var label = function(el) {
-                                    return norm((el.innerText || el.textContent || '') + ' ' +
-                                      (el.getAttribute('aria-label') || '') + ' ' +
-                                      (el.getAttribute('title') || ''));
-                                  };
-                                  var click = function(el) {
-                                    if (!el) return false;
-                                    try {
-                                      el.scrollIntoView({block:'center', inline:'nearest'});
-                                      el.click();
-                                      return true;
-                                    } catch (_) { return false; }
-                                  };
-                                  var clickable = function(el) {
-                                    return el && (el.closest('a,button,[role="button"],[role="menuitem"]') || el);
-                                  };
-                                  var findMenuButton = function() {
-                                    var selectors = [
-                                      '.navbar-toggler','button.navbar-toggler','.menu-toggle',
-                                      '.sidebar-toggle','.hamburger','.hamburger-menu',
-                                      '[aria-label*="menu" i]','[title*="menu" i]',
-                                      '[aria-label*="منو"]','[title*="منو"]',
-                                      'button:has(.fa-bars)','a:has(.fa-bars)',
-                                      'button:has(i[class*="bars"])','button:has(svg)',
-                                      'button[data-toggle="collapse"]','button[data-bs-toggle="collapse"]'
-                                    ];
-                                    var found = [];
-                                    selectors.forEach(function(q) {
-                                      try { found = found.concat(Array.from(document.querySelectorAll(q))); } catch (_) {}
-                                    });
-                                    found = found.filter(visible);
-                                    if (found.length) return clickable(found[0]);
-                                    var point = document.elementsFromPoint(Math.max(1, innerWidth - 30), 30);
-                                    for (var i = 0; i < point.length; i++) {
-                                      var candidate = clickable(point[i]);
-                                      if (candidate && visible(candidate) &&
-                                          candidate.getBoundingClientRect().right > innerWidth - 110) return candidate;
-                                    }
-                                    var topRight = Array.from(document.querySelectorAll('button,a,[role="button"],div'))
-                                      .filter(function(el) {
-                                        if (!visible(el)) return false;
-                                        var r = el.getBoundingClientRect();
-                                        return r.top >= 0 && r.top < 100 && r.right > innerWidth - 110 &&
-                                          !!el.querySelector('svg,i,span');
-                                      }).sort(function(a,b) {
-                                        return a.getBoundingClientRect().width - b.getBoundingClientRect().width;
-                                      });
-                                    return topRight.length ? clickable(topRight[0]) : null;
-                                  };
-                                  var findRealBill = function() {
-                                    var all = Array.from(document.querySelectorAll(
-                                      'a,button,[role="button"],[role="menuitem"],li'
-                                    )).filter(visible);
-                                    var matches = all.filter(function(el) {
-                                      var t = label(el);
-                                      return /^(بارنامه حقیقی|باربرگ حقیقی)$/.test(t) ||
-                                        /^(بارنامه حقیقی|باربرگ حقیقی)\s/.test(t);
-                                    });
-                                    if (!matches.length) return null;
-                                    matches.sort(function(a,b) {
-                                      return a.querySelectorAll('*').length - b.querySelectorAll('*').length;
-                                    });
-                                    return clickable(matches[0]);
-                                  };
-                                  var pageConfirmed = function() {
-                                    var body = norm(document.body ? document.body.innerText : '');
-                                    return location.href !== originalUrl ||
-                                      /مشخصات فرستنده|اطلاعات بارنامه|نوع فرستنده|مشخصات گیرنده/.test(body);
-                                  };
-                                  var timer = setInterval(function() {
-                                    attempts++;
-                                    if (targetClicked) {
-                                      if (pageConfirmed()) {
-                                        clearInterval(timer);
-                                        window.__barbargRealBillMenuWatcher = false;
-                                        window.__barbargRealBillMenuSelected = true;
-                                        document.documentElement.setAttribute('data-barbarg-real-bill','confirmed');
-                                      } else if (attempts - clickAttempt >= 20) {
-                                        clearInterval(timer);
-                                        window.__barbargRealBillMenuWatcher = false;
-                                        window.__barbargRealBillMenuFailed = 'گزینه کلیک شد اما صفحه بارنامه حقیقی تأیید نشد';
-                                      }
-                                      return;
-                                    }
-                                    var exact = findRealBill();
-                                    if (exact && !menuOpened) menuOpened = true;
-                                    if (exact && menuOpened) {
-                                      if (click(exact)) {
-                                        targetClicked = true;
-                                        clickAttempt = attempts;
-                                        window.__barbargMenuOpened = true;
-                                      }
-                                      return;
-                                    }
-                                    if (!menuOpened) {
-                                      var button = findMenuButton();
-                                      if (button && click(button)) {
-                                        menuOpened = true;
-                                        window.__barbargMenuOpened = true;
-                                      }
-                                    }
-                                    if (attempts >= 90) {
-                                      clearInterval(timer);
-                                      window.__barbargRealBillMenuWatcher = false;
-                                      window.__barbargRealBillMenuFailed = 'منوی اصلی یا گزینه چهارم بارنامه حقیقی پیدا نشد';
-                                    }
-                                  }, 500);
-                                  return 'REAL_BILL_MENU_WATCHER_STARTED';
-                                })();
-                            """.trimIndent()
-                            view.evaluateJavascript(menuScript, null)
-                        }
-                    }
-                }
-            }.also { created ->
-                root.addView(
-                    created,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-                officialLoginView = created
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
+            val suffix = if (driverNationalCode.matches(Regex("\\d{10}"))) {
+                " کد ملی راننده در برنامه ما انتخاب شده است؛ انتقال خودکار آن به اپ رسمی بدون رابط تبادل اطلاعات پشتیبانی‌شده ممکن نیست."
+            } else {
+                " ورود و ثبت باربرگ را در اپ رسمی انجام دهید."
             }
-
-            android.webkit.CookieManager.getInstance()
-                .setAcceptThirdPartyCookies(loginWeb, true)
-            dashboardWeb.visibility = View.GONE
-            loginWeb.visibility = View.VISIBLE
-            if (loginWeb.url.isNullOrBlank()) {
-                loginWeb.loadUrl("https://barname.utcms.ir/Barname/Account/Login")
-            }
+            notifyPage(true, "اپلیکیشن رسمی باربرگ اجرا شد." + suffix)
         } catch (e: Exception) {
-            dashboardWeb.visibility = View.VISIBLE
-            notifyPage(false, "بازکردن صفحه ورود رسمی ناموفق بود: " + (e.message ?: ""))
+            notifyPage(false, "اجرای اپلیکیشن رسمی باربرگ ناموفق بود: " + (e.message ?: "خطای نامشخص"))
         }
     }
 
@@ -473,11 +241,11 @@ class MainActivity : AppCompatActivity() {
         fun issueBol(json: String) {
             runOnUiThread {
                 val nationalCode = try { JSONObject(json).optString("DriverNationalCode") } catch (_: Exception) { "" }
-                requestDriverPassword(nationalCode)
-                notifyPage(false, if (nationalCode.matches(Regex("\\d{10}")))
-                    "کد ملی راننده انتخاب‌شده به صفحه ورود رسمی منتقل شد؛ ورود و تأیید نهایی را در سامانه انجام دهید. درخواست صدور هنوز ارسال نشده است."
-                else
-                    "کد ملی معتبر راننده در اطلاعات انتخاب‌شده پیدا نشد؛ ابتدا راننده را انتخاب و اطلاعاتش را ذخیره کنید.")
+                if (!nationalCode.matches(Regex("\\d{10}"))) {
+                    notifyPage(false, "کد ملی معتبر راننده در اطلاعات انتخاب‌شده پیدا نشد؛ ابتدا راننده را انتخاب و اطلاعاتش را ذخیره کنید.")
+                } else {
+                    requestDriverPassword(nationalCode)
+                }
             }
         }
 
