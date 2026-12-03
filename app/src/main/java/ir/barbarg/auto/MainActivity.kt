@@ -10,17 +10,6 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.EditText
-import android.text.InputType
-import android.app.AlertDialog
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
-import java.security.KeyStore
 import android.webkit.WebResourceRequest
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -41,10 +30,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var supabaseSession: SupabaseSession
     private var dashboard: WebView? = null
     private var contentRoot: FrameLayout? = null
-    private var officialLoginView: WebView? = null
     private var lastTraceCode = ""
-    private var pendingDriverNationalCode = ""
-    private val credentialPrefs by lazy { getSharedPreferences("barname_credentials", MODE_PRIVATE) }
     private val baseInfoPrefs by lazy { getSharedPreferences("barbarg_base_info_cache", MODE_PRIVATE) }
 
     private fun credentialKey(): SecretKey {
@@ -79,8 +65,8 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { "" }
     }
 
-    private fun requestDriverPassword(nationalCode: String) {
-        openOfficialLoginPage(nationalCode)
+    private fun launchOfficialMobileApp(nationalCode: String) {
+        launchOfficialMobileApp(nationalCode)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,22 +78,12 @@ class MainActivity : AppCompatActivity() {
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val login = officialLoginView
-                if (login != null && login.visibility == View.VISIBLE) {
-                    if (login.canGoBack()) {
-                        login.goBack()
-                    } else {
-                        login.visibility = View.GONE
-                        dashboard?.visibility = View.VISIBLE
-                    }
-                    return
-                }
                 finish()
             }
         })
     }
 
-    private fun openOfficialLoginPage(driverNationalCode: String = "") {
+    private fun launchOfficialMobileApp(driverNationalCode: String = "") {
         val packageName = "com.transport"
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
@@ -176,7 +152,7 @@ class MainActivity : AppCompatActivity() {
     inner class UtcmsBridge {
         @JavascriptInterface
         fun openOfficialBarbarg() {
-            runOnUiThread { openOfficialLoginPage() }
+            runOnUiThread { launchOfficialMobileApp() }
         }
 
         @JavascriptInterface
@@ -199,7 +175,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun connectService(nationalCode: String, mobile: String) {
-            runOnUiThread { requestDriverPassword(nationalCode) }
+            runOnUiThread { launchOfficialMobileApp(nationalCode) }
         }
 
         @JavascriptInterface
@@ -244,7 +220,7 @@ class MainActivity : AppCompatActivity() {
                 if (!nationalCode.matches(Regex("\\d{10}"))) {
                     notifyPage(false, "کد ملی معتبر راننده در اطلاعات انتخاب‌شده پیدا نشد؛ ابتدا راننده را انتخاب و اطلاعاتش را ذخیره کنید.")
                 } else {
-                    requestDriverPassword(nationalCode)
+                    launchOfficialMobileApp(nationalCode)
                 }
             }
         }
@@ -388,9 +364,6 @@ class MainActivity : AppCompatActivity() {
         dashboard?.stopLoading()
         dashboard?.removeJavascriptInterface("BarbargNative")
         dashboard?.destroy()
-        officialLoginView?.stopLoading()
-        officialLoginView?.destroy()
-        officialLoginView = null
         contentRoot = null
         super.onDestroy()
     }
