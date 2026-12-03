@@ -7,6 +7,9 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -24,6 +27,11 @@ import ir.barbarg.auto.data.LocalDatabase
 import ir.barbarg.auto.data.SupabaseSession
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : AppCompatActivity() {
     private lateinit var localDb: LocalDatabase
@@ -32,6 +40,7 @@ class MainActivity : AppCompatActivity() {
     private var contentRoot: FrameLayout? = null
     private var lastTraceCode = ""
     private val baseInfoPrefs by lazy { getSharedPreferences("barbarg_base_info_cache", MODE_PRIVATE) }
+    private val credentialPrefs by lazy { getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE) }
 
     private fun credentialKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -63,10 +72,6 @@ class MainActivity : AppCompatActivity() {
             cipher.init(Cipher.DECRYPT_MODE, credentialKey(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
             String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)), Charsets.UTF_8)
         } catch (_: Exception) { "" }
-    }
-
-    private fun launchOfficialMobileApp(nationalCode: String) {
-        launchOfficialMobileApp(nationalCode)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
