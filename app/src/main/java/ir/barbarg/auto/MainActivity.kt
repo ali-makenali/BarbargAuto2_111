@@ -212,8 +212,8 @@ class MainActivity : AppCompatActivity() {
                                   var attempts = 0, menuOpened = false, targetClicked = false;
                                   var clickAttempt = 0, originalUrl = location.href;
                                   var norm = function(value) {
-                                    return String(value || '').replace(/[\\u200c\\u200f\\u202a-\\u202e]/g, ' ')
-                                      .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\\s+/g, ' ').trim();
+                                    return String(value || '').replace(/[\u200c\u200f\u202a-\u202e]/g, ' ')
+                                      .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
                                   };
                                   var visible = function(el) {
                                     if (!el) return false;
@@ -278,7 +278,7 @@ class MainActivity : AppCompatActivity() {
                                     var matches = all.filter(function(el) {
                                       var t = label(el);
                                       return /^(بارنامه حقیقی|باربرگ حقیقی)$/.test(t) ||
-                                        /^(بارنامه حقیقی|باربرگ حقیقی)\\s/.test(t);
+                                        /^(بارنامه حقیقی|باربرگ حقیقی)\s/.test(t);
                                     });
                                     if (!matches.length) return null;
                                     matches.sort(function(a,b) {
