@@ -193,10 +193,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        @JavascriptInterface
+        fun hasSavedDriverPassword(): Boolean = readDriverPassword().isNotBlank()
+
+        @JavascriptInterface
         fun saveDriverCredentials(nationalCode: String, password: String): Boolean {
-            if (!nationalCode.matches(Regex("\\d{10}")) || password.isBlank()) return false
+            if (!nationalCode.matches(Regex("\\d{10}"))) return false
             return try {
-                saveDriverPassword(password)
+                if (password.isNotBlank()) {
+                    saveDriverPassword(password)
+                } else if (readDriverPassword().isBlank()) {
+                    return false
+                }
                 credentialPrefs.edit().putString("driver_national_code", nationalCode).apply()
                 true
             } catch (_: Exception) { false }
