@@ -2,6 +2,8 @@ package ir.barbarg.auto
 
 import android.Manifest
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
@@ -188,6 +190,31 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openOfficialBarbarg() {
             runOnUiThread { launchOfficialMobileApp() }
+        }
+
+        @JavascriptInterface
+        fun saveDriverCredentials(nationalCode: String, password: String): Boolean {
+            if (!nationalCode.matches(Regex("\\d{10}")) || password.isBlank()) return false
+            return try {
+                saveDriverPassword(password)
+                credentialPrefs.edit().putString("driver_national_code", nationalCode).apply()
+                true
+            } catch (_: Exception) { false }
+        }
+
+        @JavascriptInterface
+        fun copyDriverCredential(kind: String): Boolean {
+            val value = when (kind) {
+                "nationalCode" -> credentialPrefs.getString("driver_national_code", "") ?: ""
+                "password" -> readDriverPassword()
+                else -> ""
+            }
+            if (value.isBlank()) return false
+            return try {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("اطلاعات ورود راننده", value))
+                true
+            } catch (_: Exception) { false }
         }
 
         @JavascriptInterface
