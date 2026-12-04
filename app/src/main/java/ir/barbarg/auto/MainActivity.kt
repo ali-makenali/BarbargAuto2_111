@@ -89,57 +89,56 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchOfficialMobileApp(driverNationalCode: String = "") {
-        val packageName = "com.transport"
-        val candidates = mutableListOf<Intent>()
+        // Package name supplied from the installed official app details.
+        val packageName = "com.baarnameshahri"
+        val launcherIntent = packageManager.getLaunchIntentForPackage(packageName)
 
-        // Prefer the app's real launcher entry (SplashActivity in the official 1.3.8 APK).
-        packageManager.getLaunchIntentForPackage(packageName)?.let { candidates.add(it) }
-
-        // Some Android builds return no launch intent even though the package is installed.
-        // Try the declared launcher activity, then the exported React Native activity.
-        candidates.add(
-            Intent(Intent.ACTION_MAIN)
+        // Resolve the exported launcher activity dynamically. Do not guess Activity class names.
+        val resolvedIntent = launcherIntent ?: run {
+            val query = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(packageName, "$packageName.SplashActivity")
-        )
-        candidates.add(Intent().setClassName(packageName, "$packageName.MainActivity"))
-
-        var lastFailure: Exception? = null
-        for (candidate in candidates) {
-            try {
-                candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(candidate)
-
-                val suffix = if (driverNationalCode.matches(Regex("\\d{10}"))) {
-                    " کد ملی راننده در برنامه ما انتخاب شده است؛ انتقال خودکار آن به اپ رسمی بدون رابط تبادل اطلاعات پشتیبانی‌شده ممکن نیست."
-                } else {
-                    " ورود و ثبت باربرگ را در اپ رسمی انجام دهید."
+                .setPackage(packageName)
+            packageManager.queryIntentActivities(query, 0)
+                .firstOrNull()
+                ?.activityInfo
+                ?.let { info ->
+                    Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClassName(info.packageName, info.name)
                 }
-                notifyPage(true, "اپلیکیشن رسمی باربرگ اجرا شد." + suffix)
-                return
-            } catch (e: android.content.ActivityNotFoundException) {
-                lastFailure = e
-            } catch (e: SecurityException) {
-                lastFailure = e
+        }
+
+        if (resolvedIntent == null) {
+            val installed = try {
+                packageManager.getApplicationInfo(packageName, 0)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
             }
+
+            val message = if (installed) {
+                "برنامه رسمی با شناسه com.baarnameshahri نصب است، اما اندروید هیچ فعالیتی با نقش لانچر برای آن پیدا نکرد. نسخه برنامه یا فعال‌بودن آن بررسی شود."
+            } else {
+                "برنامه رسمی باربرگ با شناسه com.baarnameshahri در همین فضای کاربری اندروید پیدا نشد. نصب‌بودن آن در همین پروفایل بررسی شود."
+            }
+            notifyPage(false, message)
+            return
         }
 
-        val installed = try {
-            packageManager.getPackageInfo(packageName, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
+        try {
+            resolvedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(resolvedIntent)
 
-        val message = if (!installed) {
-            "اپلیکیشن رسمی باربرگ با شناسه com.transport روی همین فضای کاربری اندروید نصب نیست. ابتدا نسخه رسمی باربرگ را نصب یا فعال کنید."
-        } else {
-            "اپلیکیشن com.transport نصب است، اما هیچ‌یک از مسیرهای شروع آن قابل اجرا نیستند. Activityهای SplashActivity و MainActivity بررسی شدند. " +
-                (lastFailure?.message ?: "")
+            val suffix = if (driverNationalCode.matches(Regex("\\d{10}"))) {
+                " کد ملی راننده در برنامه ما انتخاب شده است؛ انتقال خودکار آن به اپ رسمی بدون رابط تبادل اطلاعات پشتیبانی‌شده ممکن نیست."
+            } else {
+                " ورود و ثبت باربرگ را در اپ رسمی انجام دهید."
+            }
+            notifyPage(true, "اپلیکیشن رسمی باربرگ اجرا شد." + suffix)
+        } catch (e: Exception) {
+            notifyPage(false, "اجرای اپلیکیشن رسمی باربرگ ناموفق بود: " + (e.message ?: "خطای نامشخص"))
         }
-        notifyPage(false, message)
     }
-
     private fun openDashboard() {
         val root = FrameLayout(this)
         val web = WebView(this).apply {
