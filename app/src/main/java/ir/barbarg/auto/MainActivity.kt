@@ -90,23 +90,54 @@ class MainActivity : AppCompatActivity() {
 
     private fun launchOfficialMobileApp(driverNationalCode: String = "") {
         val packageName = "com.transport"
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-        if (launchIntent == null) {
-            notifyPage(false, "اپلیکیشن رسمی باربرگ با شناسه com.transport پیدا نشد یا نقطه ورود قابل اجرا ندارد. نام بسته برنامه نصب‌شده باید بررسی شود.")
-            return
-        }
-        try {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(launchIntent)
-            val suffix = if (driverNationalCode.matches(Regex("\\d{10}"))) {
-                " کد ملی راننده در برنامه ما انتخاب شده است؛ انتقال خودکار آن به اپ رسمی بدون رابط تبادل اطلاعات پشتیبانی‌شده ممکن نیست."
-            } else {
-                " ورود و ثبت باربرگ را در اپ رسمی انجام دهید."
+        val candidates = mutableListOf<Intent>()
+
+        // Prefer the app's real launcher entry (SplashActivity in the official 1.3.8 APK).
+        packageManager.getLaunchIntentForPackage(packageName)?.let { candidates.add(it) }
+
+        // Some Android builds return no launch intent even though the package is installed.
+        // Try the declared launcher activity, then the exported React Native activity.
+        candidates.add(
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(packageName, "$packageName.SplashActivity")
+        )
+        candidates.add(Intent().setClassName(packageName, "$packageName.MainActivity"))
+
+        var lastFailure: Exception? = null
+        for (candidate in candidates) {
+            try {
+                candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(candidate)
+
+                val suffix = if (driverNationalCode.matches(Regex("\\d{10}"))) {
+                    " کد ملی راننده در برنامه ما انتخاب شده است؛ انتقال خودکار آن به اپ رسمی بدون رابط تبادل اطلاعات پشتیبانی‌شده ممکن نیست."
+                } else {
+                    " ورود و ثبت باربرگ را در اپ رسمی انجام دهید."
+                }
+                notifyPage(true, "اپلیکیشن رسمی باربرگ اجرا شد." + suffix)
+                return
+            } catch (e: android.content.ActivityNotFoundException) {
+                lastFailure = e
+            } catch (e: SecurityException) {
+                lastFailure = e
             }
-            notifyPage(true, "اپلیکیشن رسمی باربرگ اجرا شد." + suffix)
-        } catch (e: Exception) {
-            notifyPage(false, "اجرای اپلیکیشن رسمی باربرگ ناموفق بود: " + (e.message ?: "خطای نامشخص"))
         }
+
+        val installed = try {
+            packageManager.getPackageInfo(packageName, 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+
+        val message = if (!installed) {
+            "اپلیکیشن رسمی باربرگ با شناسه com.transport روی همین فضای کاربری اندروید نصب نیست. ابتدا نسخه رسمی باربرگ را نصب یا فعال کنید."
+        } else {
+            "اپلیکیشن com.transport نصب است، اما هیچ‌یک از مسیرهای شروع آن قابل اجرا نیستند. Activityهای SplashActivity و MainActivity بررسی شدند. " +
+                (lastFailure?.message ?: "")
+        }
+        notifyPage(false, message)
     }
 
     private fun openDashboard() {
