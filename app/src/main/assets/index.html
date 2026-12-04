@@ -68,9 +68,10 @@ footer button{font-size:13px;padding:10px}
 <section id="driver" class="section"><div class="card"><h2>👤 مشخصات راننده</h2>
 <label>نام و نام خانوادگی</label><input id="d_name">
 <div class="row"><div><label>کد ملی راننده</label><input id="d_national" inputmode="numeric" maxlength="10"></div><div><label>شماره همراه</label><input id="d_phone" inputmode="numeric"></div></div>
-<label>رمز ورود راننده در سامانه باربرگ</label><input id="d_password" type="password" autocomplete="current-password" placeholder="رمز انتخاب‌شده راننده">
-<div class="grid"><button class="secondary" onclick="copyDriverCredential('nationalCode')">کپی کد ملی</button><button class="secondary" onclick="copyDriverCredential('password')">کپی رمز ورود</button></div>
-<div class="status note">رمز به‌صورت رمزنگاری‌شده در حافظه امن اندروید ذخیره می‌شود و در بانک اطلاعات رانندگان یا فضای ابری ثبت نمی‌شود. پس از بازشدن اپ رسمی، در صورت نبود رابط ورود خودکار، با دکمه‌های کپی آن را وارد کنید.</div>
+<div id="sharedPasswordBox">
+<label>رمز مشترک همه رانندگان در سامانه باربرگ (فقط یک‌بار)</label><input id="shared_password" type="password" autocomplete="new-password" placeholder="رمز مشترک رانندگان">
+<div class="status note">این رمز فقط یک‌بار دریافت و به‌صورت رمزنگاری‌شده در حافظه امن همین گوشی ذخیره می‌شود و برای تمام رانندگان استفاده خواهد شد.</div>
+</div>
 <label>وضعیت اشتغال</label><select id="d_job"><option value="">انتخاب کنید</option><option>دارد</option><option>ندارد</option></select>
 <label>رتبه (در صورت وجود)</label><input id="d_rank">
 <button class="primary" onclick="saveDriver()">ذخیره راننده</button><div id="dmsg"></div><h3>فهرست رانندگان ذخیره‌شده</h3><div id="driverList"></div></div></section>
@@ -175,23 +176,20 @@ function normalizeNationalCode(value){
   .replace(/[\s\u200c\u200e\u200f\u202a-\u202e]/g,'');
 }
 function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
- const nationalInput=$('d_national');
- nationalInput.value=normalizeNationalCode(nationalInput.value);
- const o=get('driver'),password=$('d_password').value.trim(),key=recordKey('driver',o);
- if(!/^\d{10}$/.test(o.d_national)){ $('dmsg').innerHTML='<div class="status bad">کد ملی باید دقیقاً ۱۰ رقم باشد.</div>';return; }
- if(!password){ $('dmsg').innerHTML='<div class="status bad">رمز ورود راننده را وارد کنید.</div>';return; }
- let ok=true;
- if(window.BarbargNative){
-   ok=window.BarbargNative.saveLocalRecord('driver',key,JSON.stringify(o));
-   ok=window.BarbargNative.saveDriverCredentials(o.d_national,password)&&ok;
- } else { localStorage.setItem('barbot_driver',JSON.stringify(o)); ok=false; }
- $('dmsg').innerHTML='<div class="status '+(ok?'ok':'bad')+'">'+(ok?'✓ مشخصات راننده ذخیره شد؛ رمز در حافظه امن اندروید رمزنگاری شد.':'ذخیره رمز امن ناموفق بود؛ نسخه اندروید برنامه را بررسی کنید.')+'</div>';
- refreshCounts();check();
-}
-function copyDriverCredential(kind){
- if(!window.BarbargNative){alert('این قابلیت فقط در اپ اندروید فعال است.');return;}
- const ok=window.BarbargNative.copyDriverCredential(kind);
- if(!ok)alert(kind==='password'?'رمز ذخیره‌شده پیدا نشد؛ ابتدا راننده را ذخیره کنید.':'کد ملی ذخیره‌شده پیدا نشد.');
+  const nationalInput=$('d_national');
+  nationalInput.value=normalizeNationalCode(nationalInput.value);
+  const o=get('driver'),password=$('shared_password').value.trim(),key=recordKey('driver',o);
+  if(!/^\\d{10}$/.test(o.d_national)){ $('dmsg').innerHTML='<div class="status bad">کد ملی باید دقیقاً ۱۰ رقم باشد.</div>';return; }
+  const hasShared=window.BarbargNative&&window.BarbargNative.hasSavedDriverPassword();
+  if(!hasShared&&!password){ $('dmsg').innerHTML='<div class="status bad">برای اولین بار، رمز مشترک رانندگان را وارد کنید.</div>';return; }
+  let ok=true;
+  if(window.BarbargNative){
+    ok=window.BarbargNative.saveLocalRecord('driver',key,JSON.stringify(o));
+    ok=window.BarbargNative.saveDriverCredentials(o.d_national,password)&&ok;
+  } else { localStorage.setItem('barbot_driver',JSON.stringify(o)); ok=false; }
+  if(ok){$('sharedPasswordBox').style.display='none';$('shared_password').value='';}
+  $('dmsg').innerHTML='<div class="status '+(ok?'ok':'bad')+'">'+(ok?'✓ مشخصات راننده ذخیره شد؛ رمز مشترک برای همه رانندگان استفاده می‌شود.':'ذخیره رمز امن ناموفق بود؛ نسخه اندروید برنامه را بررسی کنید.')+'</div>';
+  refreshCounts();check();
 }
 function saveCargo(){save('cargo','cmsg')} function saveRoute(){save('route','rmsg')}
 function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()||!$("s_address").value.trim()||($("s_type").value==="1"&&!$("s_national").value.trim())){alert("مشخصات الزامی فرستنده را کامل کنید.");return;}$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
