@@ -179,7 +179,7 @@ function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
   const nationalInput=$('d_national');
   nationalInput.value=normalizeNationalCode(nationalInput.value);
   const o=get('driver'),password=$('shared_password').value.trim(),key=recordKey('driver',o);
-  if(!/^\\d{10}$/.test(o.d_national)){ $('dmsg').innerHTML='<div class="status bad">کد ملی باید دقیقاً ۱۰ رقم باشد.</div>';return; }
+  if(!/^\d{10}$/.test(o.d_national)){ $('dmsg').innerHTML='<div class="status bad">کد ملی باید دقیقاً ۱۰ رقم باشد.</div>';return; }
   const hasShared=window.BarbargNative&&window.BarbargNative.hasSavedDriverPassword();
   if(!hasShared&&!password){ $('dmsg').innerHTML='<div class="status bad">برای اولین بار، رمز مشترک رانندگان را وارد کنید.</div>';return; }
   let ok=true;
