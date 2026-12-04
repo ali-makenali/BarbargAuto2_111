@@ -168,9 +168,17 @@ function save(k,msg){
  $(msg).innerHTML='<div class="status '+(ok?'ok':'bad')+'">'+(ok?'✓ در بانک اطلاعاتی دستگاه ذخیره شد.':'ذخیره‌سازی ناموفق بود.')+'</div>';
  refreshCounts();check();
 }
+function normalizeNationalCode(value){
+ return String(value||'')
+  .replace(/[۰-۹]/g,ch=>String(ch.charCodeAt(0)-0x06f0))
+  .replace(/[٠-٩]/g,ch=>String(ch.charCodeAt(0)-0x0660))
+  .replace(/[\\s\\u200c\\u200e\\u200f\\u202a-\\u202e]/g,'');
+}
 function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
  const o=get('driver'),password=$('d_password').value.trim(),key=recordKey('driver',o);
- if(!/^\\d{10}$/.test(o.d_national)){ $('dmsg').innerHTML='<div class="status bad">کد ملی باید ۱۰ رقم باشد.</div>';return; }
+ const nationalInput=$('d_national');
+ nationalInput.value=normalizeNationalCode(nationalInput.value);
+ const o=get('driver'),password=$('d_password').value.trim(),key=recordKey('driver',o);
  if(!password){ $('dmsg').innerHTML='<div class="status bad">رمز ورود راننده را وارد کنید.</div>';return; }
  let ok=true;
  if(window.BarbargNative){
