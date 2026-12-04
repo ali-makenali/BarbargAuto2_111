@@ -193,7 +193,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        @JavascriptInterface
         fun hasSavedDriverPassword(): Boolean = readDriverPassword().isNotBlank()
 
         @JavascriptInterface
