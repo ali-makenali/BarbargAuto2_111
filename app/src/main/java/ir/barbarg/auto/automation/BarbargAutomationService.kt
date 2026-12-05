@@ -232,7 +232,8 @@ class BarbargAutomationService : AccessibilityService() {
             if (!prefs.getBoolean("driver_selected", false) &&
                 (containsPhrase(normalizedScreen, driverName) || containsPhrase(normalizedScreen, driverCode)) &&
                 driverName.isNotBlank()) {
-                prefs.edit().putBoolean("driver_selected", true).apply()
+                prefs.edit().putBoolean("driver_selected", true).putInt("workflow_step", 6)
+                    .putString("stage", "cargo_selection").apply()
             }
         }
 
@@ -293,8 +294,9 @@ class BarbargAutomationService : AccessibilityService() {
             }
         }
 
-        if (fillResult.changed == 0 && fillResult.recognized == 0) {
-            setStatus("صفحه اپ رسمی شناسایی شد؛ برای تطبیق دقیق‌تر، متن قابل‌مشاهده این صفحه ثبت شد. هیچ دکمه نامطمئنی انتخاب نشد.", "unmatched_screen", screen)
+        if (!expectedScreen && activeStep >= 2) {
+            setStatus("منتظر صفحه مرحله " + activeStep + " هستم؛ تا شناسایی بخش درست، مرحله دیگری اجرا نمی‌شود.",
+                "waiting_workflow_step_" + activeStep, screen)
         }
     }
 
