@@ -196,19 +196,24 @@ class BarbargAutomationService : AccessibilityService() {
         if (workflowStep == 2 || workflowStep == 3) {
             val expectedParty = if (workflowStep == 2) "فرستنده" else "گیرنده"
             if (containsPhrase(normalizedScreen, expectedParty)) {
-                val partyFill = fillVisibleFields(nodes, screen, payload)
-                if (partyFill.recognized > 0 && partyFill.unfilled == 0) {
-                    val next = findNextAction(nodes, normalizedScreen)
-                    if (next.isNotBlank() && clickText(nodes, next)) {
+                val partyResult = fillPartyContactFields(nodes, payload, workflowStep == 2)
+                if (partyResult) {
+                    val confirmLabels = listOf("تایید", "تأیید", "تایید اطلاعات", "تأیید اطلاعات")
+                    if (clickAnyText(nodes, confirmLabels)) {
                         val following = workflowStep + 1
                         prefs.edit().putInt("workflow_step", following)
                             .putString("stage", if (following == 3) "receiver_information" else "vehicle_selection").apply()
-                        setStatus("اطلاعات " + expectedParty + " تکمیل شد؛ مرحله بعد طبق ترتیب انتخابی باز می‌شود.",
+                        setStatus("نام، نام خانوادگی و شماره همراه " + expectedParty +
+                            " وارد شد و دکمه تأیید انتخاب شد؛ منتظر صفحه بعد هستم.",
                             "workflow_step_" + following, screen)
                         return
                     }
+                    setStatus("سه کادر " + expectedParty + " تکمیل شد، اما دکمه تأیید پیدا نشد؛ مرحله بعد اجرا نمی‌شود.",
+                        "party_confirm_not_found_" + workflowStep, screen)
+                    return
                 }
-                setStatus("در حال تکمیل اطلاعات " + expectedParty + "؛ تا تکمیل این بخش به مرحله بعد نمی‌روم.",
+                setStatus("فرم " + expectedParty +
+                    " شناسایی شد؛ برای ادامه باید سه کادر نام، نام خانوادگی و شماره همراه با اطلاعات معتبر تکمیل شوند.",
                     "workflow_party_" + workflowStep, screen)
                 return
             }
@@ -386,6 +391,62 @@ class BarbargAutomationService : AccessibilityService() {
             else -> return ""
         }
         return result.toString()
+    }
+
+    /**
+     * The official sender/receiver forms use three ordered inputs:
+     * first name, last name, mobile. Fill by visual position because some
+     * app versions expose no reliable labels for these WebView controls.
+     */
+    private fun fillPartyContactFields(
+        nodes: List<AccessibilityNodeInfo>,
+        payload: JSONObject,
+        isSender: Boolean
+    ): Boolean {
+        val values = if (isSender) {
+            listOf(
+                payload.optString("SenderName"),
+                payload.optString("SenderLastName"),
+                payload.optString("SenderMobile")
+            )
+        } else {
+            listOf(
+                payload.optString("RecieverName"),
+                payload.optString("RecieverLastName"),
+                payload.optString("RecieverMobile")
+            )
+        }
+        if (values.any { it.isBlank() }) return false
+
+        val fields = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isEditable }
+            .sortedWith(
+                compareBy<AccessibilityNodeInfo> {
+                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+                }.thenBy {
+                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
+                }
+            )
+        if (fields.size < 3) return false
+
+        return (0..2).all { index ->
+            val field = fields[index]
+            val current = field.text?.toString()?.trim().orEmpty()
+            if (normalize(current) == normalize(values[index])) {
+                true
+            } else {
+                val args = Bundle().apply {
+                    putCharSequence(
+                        AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                        values[index]
+                    )
+                }
+                try {
+                    field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
     }
 
     private data class FillResult(val changed: Int, val recognized: Int, val unfilled: Int)
