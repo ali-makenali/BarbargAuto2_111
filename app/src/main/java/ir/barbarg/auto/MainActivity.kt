@@ -113,6 +113,8 @@ class MainActivity : AppCompatActivity() {
             .putString("payload", payload)
             .putBoolean("automation_requested", true)
             .putBoolean("pending_launch", true)
+            .putBoolean("welcome_login_clicked", false)
+            .putBoolean("login_clicked", false)
             .putBoolean("target_clicked", false)
             .putBoolean("vehicle_selected", false)
             .putBoolean("driver_selected", false)

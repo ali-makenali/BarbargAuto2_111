@@ -100,6 +100,29 @@ class BarbargAutomationService : AccessibilityService() {
             return
         }
 
+        // First page of the official app: the standalone "ورود" button appears
+        // before the national-code/password form. Handle this screen separately.
+        val hasCredentialForm = containsPhrase(normalizedScreen, "رمز عبور") ||
+            containsPhrase(normalizedScreen, "کلمه عبور") ||
+            nodes.any { it.isVisibleToUser && it.isEditable }
+        val hasStandaloneLoginAction = nodes.any { node ->
+            node.isVisibleToUser &&
+                normalize(nodeText(node)).trim() in listOf("ورود", "ورود به سامانه", "ورود کاربران")
+        }
+        if (!hasCredentialForm && hasStandaloneLoginAction &&
+            !prefs.getBoolean("welcome_login_clicked", false)) {
+            if (clickLoginAction(nodes)) {
+                prefs.edit().putBoolean("welcome_login_clicked", true)
+                    .putString("stage", "opening_login_form").apply()
+                setStatus("دکمه ورود صفحه اول انتخاب شد؛ منتظر بازشدن فرم کد ملی و رمز هستم.",
+                    "opening_login_form", screen)
+            } else {
+                setStatus("دکمه ورود در صفحه اول دیده شد اما کلیک روی خود دکمه یا والد آن موفق نشد.",
+                    "welcome_login_not_clicked", screen)
+            }
+            return
+        }
+
         if (isLoginScreen(normalizedScreen)) {
             val loginFill = fillLoginCredentials(nodes)
             val editable = nodes.filter { it.isVisibleToUser && it.isEditable }
@@ -456,6 +479,22 @@ class BarbargAutomationService : AccessibilityService() {
         val hasPassword = containsPhrase(screen, "رمز عبور") || containsPhrase(screen, "کلمه عبور")
         val hasLogin = containsPhrase(screen, "ورود") || containsPhrase(screen, "کد ملی")
         return hasPassword && hasLogin && !containsPhrase(screen, "بارنامه حقیقی شهری")
+    }
+
+    private fun clickLoginAction(nodes: List<AccessibilityNodeInfo>): Boolean {
+        val labels = setOf("ورود", "ورود به سامانه", "ورود کاربران")
+        val candidates = nodes.filter { node ->
+            node.isVisibleToUser && node.isEnabled &&
+                normalize(nodeText(node)).trim() in labels
+        }.sortedByDescending { node ->
+            (if (node.isClickable) 100 else 0) +
+                (if (node.className?.toString()?.contains("Button", true) == true) 80 else 0) +
+                (if (normalize(nodeText(node)).trim() == "ورود") 30 else 0)
+        }
+        for (node in candidates) {
+            if (performClick(node)) return true
+        }
+        return false
     }
 
     private fun clickAnyText(nodes: List<AccessibilityNodeInfo>, phrases: List<String>): Boolean {
