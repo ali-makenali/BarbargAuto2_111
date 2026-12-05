@@ -229,12 +229,7 @@ class BarbargAutomationService : AccessibilityService() {
 
         val driverName = payload.optString("DriverName")
         val driverCode = payload.optString("DriverNationalCode")
-        val plate = payload.optString("PlaqueID")
-
         if (workflowStep == 4) {
-            val plateOptions = listOf(plate, payload.optString("VehiclePlate"))
-                .filter(String::isNotBlank)
-
             if (!prefs.getBoolean("plate_dropdown_opened", false)) {
                 if (clickDropdownLabel(nodes, listOf("انتخاب پلاک"))) {
                     prefs.edit().putBoolean("plate_dropdown_opened", true)
@@ -654,7 +649,6 @@ class BarbargAutomationService : AccessibilityService() {
             if (receiver) return payload.optString("RecieverAddress")
         }
 
-        if (l.contains("پلاک")) return payload.optString("PlaqueID")
         if (l.contains("نام راننده")) return payload.optString("DriverName")
 
         if (l.contains("نام کالا") || l == "کالا") return payload.optString("GoodName")
