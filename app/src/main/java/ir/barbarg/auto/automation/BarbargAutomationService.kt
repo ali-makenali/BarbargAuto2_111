@@ -519,14 +519,12 @@ class BarbargAutomationService : AccessibilityService() {
             node.getBoundsInScreen(rect)
             "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
         }
-        // Never assume that the first three inputs on the whole screen belong to
-        // this party form. If the screen exposes extra editable controls (for example
-        // search/filter fields or hidden WebView inputs), stop rather than writing
-        // sender data into unrelated fields. The expected party form has exactly
-        // three visible inputs: first name, last name, and mobile.
-        if (fields.size != 3) return false
+        // The user-confirmed form order is fixed: the first three visible
+        // editable inputs are first name, last name, and mobile. Additional
+        // optional inputs may follow and must be left untouched.
+        if (fields.size < 3) return false
 
-        val ordered = fields
+        val ordered = fields.take(3)
         var allVerified = true
         ordered.forEachIndexed { index, field ->
             val expected = values[index]
