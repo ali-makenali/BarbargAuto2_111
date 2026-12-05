@@ -39,7 +39,7 @@ footer button{font-size:13px;padding:10px}
 </header>
 
 <main>
-<div id="vehicleDataCache" hidden><input type="hidden" id="v_plate"><input type="hidden" id="v_capacity"><input type="hidden" id="v_type"><input type="hidden" id="v_ins"><input type="hidden" id="v_active"></div>
+<div id="vehicleDataCache" hidden><input type="hidden" id="v_capacity"><input type="hidden" id="v_type"><input type="hidden" id="v_ins"><input type="hidden" id="v_active"></div>
 <div class="tabs">
 <button class="tab active" data-s="home">🏠 خانه</button>
 <button class="tab" data-s="driver">👤 راننده</button>
@@ -58,7 +58,7 @@ footer button{font-size:13px;padding:10px}
 <div class="card"><h2>⚠️ نکته مهم</h2><div class="status note">این ابزار فقط برای مدیریت و آماده‌سازی اطلاعات مربوط به <b>حمل واقعی</b> طراحی شده است. صدور یا ثبت نهایی باید توسط شما و از مسیر مجاز سامانه انجام شود.</div></div>
 </section>
 
-<div id="vehicleDataStore" hidden><input id="v_plate"><input id="v_capacity"><input id="v_type"><select id="v_ins"></select><select id="v_active"></select><div id="vmsg"></div></div>
+<div id="vehicleDataStore" hidden><input id="v_capacity"><input id="v_type"><select id="v_ins"></select><select id="v_active"></select><div id="vmsg"></div></div>
 
 <section id="driver" class="section"><div class="card"><h2>👤 مشخصات راننده</h2>
 <label>نام و نام خانوادگی</label><input id="d_name">
@@ -101,7 +101,7 @@ footer button{font-size:13px;padding:10px}
 <script>
 const $=id=>document.getElementById(id);
 const fields={
-vehicle:['v_plate','v_capacity','v_type','v_ins','v_active'],
+vehicle:['v_capacity','v_type','v_ins','v_active'],
 driver:['d_name','d_license','d_phone','d_job','d_rank'],
 cargo:['c_name','c_pack','c_weight','c_count','c_value','c_note'],
 route:['s_name','s_family','s_phone','r_name','r_family','r_phone','rt_origin','rt_dest','rt_date','rt_time','rt_fare','rt_pre','rt_post']
@@ -116,7 +116,7 @@ function get(k){const o={};fields[k].forEach(id=>o[id]=$(id).value.trim());retur
 function check(){
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route');
  const tests=[
- ['خودرو: پلاک',!!v.v_plate],['خودرو: ظرفیت',!!v.v_capacity],['خودرو: نوع بارگیر',!!v.v_type],
+ ['خودرو: ظرفیت',!!v.v_capacity],['خودرو: نوع بارگیر',!!v.v_type],
  ['راننده: نام',!!d.d_name],['راننده: گواهینامه',!!d.d_license],
  ['بار: نام کالا',!!c.c_name],['بار: نوع بسته‌بندی',!!c.c_pack],['بار: وزن/حجم',!!c.c_weight],
  ['مسیر: فرستنده',!!sName(r)],['مسیر: گیرنده',!!rName(r)],['مسیر: مبدأ',!!r.rt_origin],['مسیر: مقصد',!!r.rt_dest],['تاریخ شروع حمل',!!r.rt_date]
@@ -131,7 +131,7 @@ function openConfirm(){
  if(!check()){alert('بعضی اطلاعات ضروری ناقص است. موارد قرمز را تکمیل کنید.');return}
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route');
  $('summary').innerHTML=`
- <div class="item"><b>🚚 خودرو:</b> ${esc(v.v_plate)} | ${esc(v.v_capacity)} | ${esc(v.v_type)}</div>
+ <div class="item"><b>🚚 مشخصات خودرو:</b> ${esc(v.v_capacity)} | ${esc(v.v_type)}</div>
  <div class="item"><b>👤 راننده:</b> ${esc(d.d_name)} | گواهینامه: ${esc(d.d_license)}</div>
  <div class="item"><b>📦 بار:</b> ${esc(c.c_name)} | ${esc(c.c_pack)} | ${esc(c.c_weight)}</div>
  <div class="item"><b>📍 مسیر:</b> ${esc(r.rt_origin)} ← ${esc(r.rt_dest)}</div>
