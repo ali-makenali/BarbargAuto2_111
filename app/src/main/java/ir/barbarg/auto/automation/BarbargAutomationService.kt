@@ -471,9 +471,9 @@ class BarbargAutomationService : AccessibilityService() {
     }
 
     /**
-     * The official sender/receiver forms use three ordered inputs:
-     * first name, last name, mobile. Fill by visual position because some
-     * app versions expose no reliable labels for these WebView controls.
+     * The official sender/receiver forms use six ordered inputs:
+     * first name, last name, mobile, then three optional fields set to zero.
+     * Fill by visual position because some app versions expose no reliable labels.
      */
     private fun fillPartyContactFields(
         nodes: List<AccessibilityNodeInfo>,
@@ -519,14 +519,16 @@ class BarbargAutomationService : AccessibilityService() {
             node.getBoundsInScreen(rect)
             "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
         }
-        if (fields.size < 3) return false
+        if (fields.size < 6) return false
 
-        // The sender/receiver screen has three consecutive contact inputs in this
-        // fixed order: name, family name, mobile. Do not depend on fragile label text.
-        val ordered = fields.take(3)
+        // The screenshots show six inputs in fixed top-to-bottom order:
+        // name, family name, mobile, followed by three optional inputs.
+        // Keep the first three sourced from the saved party data and set the
+        // remaining three to "0" on both sender and receiver screens.
+        val ordered = fields.take(6)
         var allVerified = true
         ordered.forEachIndexed { index, field ->
-            val expected = values[index]
+            val expected = if (index < 3) values[index] else "0"
             val current = field.text?.toString()?.trim().orEmpty()
             if (normalize(current) == normalize(expected)) return@forEachIndexed
 
