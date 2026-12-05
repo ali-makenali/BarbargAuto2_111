@@ -79,15 +79,18 @@ footer button{font-size:13px;padding:10px}
 <div class="row"><div><label>وزن خالص (کیلوگرم)</label><input id="c_weight" inputmode="decimal" placeholder="مثال: 20000"></div><div><label>مقدار / تعداد بسته</label><input id="c_count" inputmode="decimal" placeholder="مثال: 1"></div></div>
 <label>ارزش تقریبی کالا (ریال)</label><input id="c_value" inputmode="numeric"><label>نوع کالا (فهرست رسمی UTCMS)</label><select id="api_good_id"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>گروه کالا</label><select id="api_good_type"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>نوع بسته‌بندی</label><select id="api_packing_id"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>هزینه بیمه (ریال)</label><input id="api_insurance" inputmode="numeric" value="0">
 <label>توضیحات</label><textarea id="c_note"></textarea>
-<section id="route" class="section"><div class="card"><h2>📍 اطلاعات مسیر حمل</h2><div id="routeStep" style="display:none"><h3>مرحله ۳: مسیر حمل</h3>
+<button class="primary" onclick="saveCargo()">ذخیره مشخصات کالا</button><div id="cmsg"></div>
+</div></section>
+<section id="route" class="section"><div class="card"><h2>📍 اطلاعات مسیر حمل</h2>
+<div id="routeStep"><h3>اطلاعات مسیر حمل</h3>
 <div class="row"><div><label>مبدأ</label><input id="rt_origin"></div><div><label>مقصد</label><input id="rt_dest"></div></div>
 <label>تاریخ شروع حمل</label><input id="rt_date" placeholder="1405/08/24">
 <label>ساعت شروع حمل (اختیاری)</label><input id="rt_time" type="time">
 <label>مبلغ کل کرایه (ریال)</label><input id="rt_fare" inputmode="numeric">
 <label>پیش‌کرایه (ریال)</label><input id="rt_pre" inputmode="numeric">
 <label>پس‌کرایه (ریال)</label><input id="rt_post" inputmode="numeric">
-<button class="primary" onclick="saveRoute()">ذخیره مشخصات بارنامه</button><div id="rmsg"></div></div></div></section>
-class="primary" onclick="saveRoute()">ذخیره مشخصات بارنامه</button><div id="rmsg"></div></div></div></section>
+<button class="primary" onclick="saveRoute()">ذخیره مشخصات مسیر</button><div id="rmsg"></div>
+</div></div></section>
 <section id="issue" class="section"><div class="card"><h2>🧾 صدور باربرگ واقعی</h2><p class="small">ورود به سامانه از صفحه رسمی باربرگ انجام می‌شود. اتصال خودکار فرم صدور پس از ورود هنوز تکمیل نشده است.</p><div class="status note">نوع و مشخصات فرستنده و گیرنده را به‌ترتیب در بخش «اطلاعات بارنامه حقیقی» تکمیل کنید.</div><div class="row"><div><label>شهر بارگیری</label><select id="api_origin_city"><option value="">انتخاب کنید</option></select></div><div><label>شهر تخلیه</label><select id="api_dest_city"><option value="">انتخاب کنید</option></select></div></div><div id="baseInfoStatus" class="status note" style="display:none">در حال دریافت خودکار اطلاعات مرجع…</div><div class="grid"><button class="primary" onclick="issueRealBol()">ارسال درخواست صدور</button><button class="secondary" onclick="startRealTransport()">شروع حمل</button><button class="secondary" onclick="trackRealTransport()">ثبت موقعیت GPS</button></div><label>شماره رسید تحویل برای پایان حمل</label><input id="end_receipt_no" inputmode="numeric"><button class="danger" onclick="endRealTransport()">ثبت پایان حمل</button><div id="automationStatus" class="status note">تکمیل خودکار: هنوز اجرا نشده است.</div><div id="apiStatus" class="status note">هنوز درخواستی ارسال نشده است.</div><div id="traceCode" class="item">کد رهگیری: —</div></div></section>
 </main>
 
