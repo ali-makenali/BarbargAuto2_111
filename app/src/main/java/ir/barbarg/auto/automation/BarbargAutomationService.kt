@@ -487,73 +487,84 @@ class BarbargAutomationService : AccessibilityService() {
     ): Boolean {
         val values = if (isSender) {
             listOf(
-                payload.optString("SenderName"),
-                payload.optString("SenderLastName"),
-                payload.optString("SenderMobile")
+                payload.optString("SenderName").trim(),
+                payload.optString("SenderLastName").trim(),
+                payload.optString("SenderMobile").trim()
             )
         } else {
             listOf(
-                payload.optString("RecieverName"),
-                payload.optString("RecieverLastName"),
-                payload.optString("RecieverMobile")
+                payload.optString("RecieverName").trim(),
+                payload.optString("RecieverLastName").trim(),
+                payload.optString("RecieverMobile").trim()
             )
         }
         if (values.any { it.isBlank() }) return false
 
-        val fields = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isEditable }
-            .sortedWith(
-                compareBy<AccessibilityNodeInfo> {
-                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
-                }.thenBy {
-                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
-                }
-            )
+        // WebView versions of the official app do not expose labels and input
+        // hints consistently. Accept both editable nodes and EditText controls,
+        // discard zero-sized/duplicate wrappers, then use visual top-to-bottom order.
+        val candidates = nodes.filter { node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@filter false
+            val isTextInput = node.isEditable ||
+                node.className?.toString()?.contains("EditText", ignoreCase = true) == true
+            if (!isTextInput) return@filter false
+            val rect = android.graphics.Rect()
+            node.getBoundsInScreen(rect)
+            rect.width() > 0 && rect.height() > 0
+        }.sortedWith(
+            compareBy<AccessibilityNodeInfo> {
+                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+            }.thenBy {
+                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
+            }
+        )
+
+        val fields = candidates.distinctBy { node ->
+            val rect = android.graphics.Rect()
+            node.getBoundsInScreen(rect)
+            "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
+        }
         if (fields.size < 3) return false
 
-        // Form captions are: "نام(اجباری)", "نام خانوادگی(اجباری)",
-        // and "شماره همراه" with the mobile hint beginning "(۰۹)".
-        // Include WebView input hints/placeholders as well as visible labels.
-        val screenText = normalize(nodes.joinToString(" ") { node ->
-            buildString {
-                append(nodeText(node))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    append(" ")
-                    append(node.hintText?.toString().orEmpty())
-                }
-                append(" ")
-                append(node.contentDescription?.toString().orEmpty())
-            }
-        })
-        val hasNameCaption = screenText.contains(normalize("نام(اجباری)")) ||
-            screenText.contains(normalize("نام (اجباری)"))
-        val hasLastNameCaption = screenText.contains(normalize("نام خانوادگی(اجباری)")) ||
-            screenText.contains(normalize("نام خانوادگی (اجباری)"))
-        // The mobile input is specifically identified by its "(۰۹)" placeholder.
-        val hasMobilePlaceholder = screenText.contains("(09)") ||
-            screenText.contains(normalize("(۰۹)"))
-        if (!hasNameCaption || !hasLastNameCaption || !hasMobilePlaceholder) return false
-
-        // Preserve the form's visual order: name, family name, mobile (09...).
+        // The sender/receiver screen has three consecutive contact inputs in this
+        // fixed order: name, family name, mobile. Do not depend on fragile label text.
         val ordered = fields.take(3)
-        return ordered.indices.all { index ->
-            val field = ordered[index]
+        var allVerified = true
+        ordered.forEachIndexed { index, field ->
+            val expected = values[index]
             val current = field.text?.toString()?.trim().orEmpty()
-            if (normalize(current) == normalize(values[index])) {
-                true
-            } else {
-                val args = Bundle().apply {
-                    putCharSequence(
-                        AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                        values[index]
-                    )
-                }
-                try {
-                    field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                } catch (_: Exception) {
-                    false
-                }
+            if (normalize(current) == normalize(expected)) return@forEachIndexed
+
+            val args = Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    expected
+                )
             }
+            var applied = false
+            try {
+                field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                if (!applied) {
+                    // A second attempt after focusing handles WebView-backed EditTexts
+                    // that reject SET_TEXT until they own accessibility focus.
+                    field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                }
+            } catch (_: Exception) {
+                applied = false
+            }
+
+            val verified = try {
+                field.refresh()
+                normalize(field.text?.toString()?.trim().orEmpty()) == normalize(expected)
+            } catch (_: Exception) {
+                false
+            }
+            if (!verified) allVerified = false
         }
+        return allVerified
     }
 
     private data class FillResult(val changed: Int, val recognized: Int, val unfilled: Int)
