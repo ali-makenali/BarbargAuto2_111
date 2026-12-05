@@ -44,7 +44,7 @@ footer button{font-size:13px;padding:10px}
 <button class="tab active" data-s="home">🏠 خانه</button>
 <button class="tab" data-s="driver">👤 راننده</button>
 <button class="tab" data-s="cargo">📦 بار</button>
-<button class="tab" data-s="route">📍 مسیر</button><button class="tab" data-s="issue">🧾 صدور باربرگ</button>
+<button class="tab" data-s="sender">👤 فرستنده</button><button class="tab" data-s="receiver">👤 گیرنده</button><button class="tab" data-s="route">📍 مسیر</button><button class="tab" data-s="issue">🧾 صدور باربرگ</button>
 </div>
 
 <section id="home" class="section active">
@@ -77,13 +77,9 @@ footer button{font-size:13px;padding:10px}
 <div class="row"><div><label>وزن خالص (کیلوگرم)</label><input id="c_weight" inputmode="decimal" placeholder="مثال: 20000"></div><div><label>مقدار / تعداد بسته</label><input id="c_count" inputmode="decimal" placeholder="مثال: 1"></div></div>
 <label>ارزش تقریبی کالا (ریال)</label><input id="c_value" inputmode="numeric"><label>نوع کالا (فهرست رسمی UTCMS)</label><select id="api_good_id"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>گروه کالا</label><select id="api_good_type"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>نوع بسته‌بندی</label><select id="api_packing_id"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>هزینه بیمه (ریال)</label><input id="api_insurance" inputmode="numeric" value="0">
 <label>توضیحات</label><textarea id="c_note"></textarea>
-<button class="primary" onclick="saveCargo()">ذخیره اطلاعات بار</button><div id="cmsg"></div></div></section>
-
-<section id="route" class="section"><div class="card"><h2>📍 اطلاعات بارنامه حقیقی</h2>
-<label>نوع بارنامه</label><select id="bol_nature"><option value="real" selected>بارنامه حقیقی</option></select>
-<div id="senderStep"><h3>مرحله ۱: نوع و مشخصات فرستنده</h3><label>نوع فرستنده</label><select id="s_type"><option value="1" selected>حقیقی</option><option value="2">حقوقی</option></select><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>کد ملی فرستنده</label><input id="s_national" inputmode="numeric" maxlength="10"><label>شماره همراه</label><input id="s_phone" inputmode="tel"><label>نشانی فرستنده</label><textarea id="s_address"></textarea><button type="button" class="secondary" onclick="showReceiverStep()">تکمیل فرستنده و ادامه به گیرنده</button></div>
-<div id="receiverStep" style="display:none"><h3>مرحله ۲: نوع و مشخصات گیرنده</h3><label>نوع گیرنده</label><select id="r_type"><option value="1" selected>حقیقی</option><option value="2">حقوقی</option></select><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>کد ملی گیرنده</label><input id="r_national" inputmode="numeric" maxlength="10"><label>شماره همراه</label><input id="r_phone" inputmode="tel"><label>نشانی گیرنده</label><textarea id="r_address"></textarea><button type="button" class="secondary" onclick="showSenderStep()">بازگشت به مشخصات فرستنده</button><button type="button" class="primary" onclick="showRouteStep()">تکمیل گیرنده و ادامه به مسیر</button></div>
-<div id="routeStep" style="display:none"><h3>مرحله ۳: مسیر حمل</h3>
+<section id="sender" class="section"><div class="card"><h2>👤 اطلاعات فرستنده</h2><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>شماره موبایل</label><input id="s_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات فرستنده</button><div id="senderMsg"></div></div></section>
+<section id="receiver" class="section"><div class="card"><h2>👤 اطلاعات گیرنده</h2><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>شماره موبایل</label><input id="r_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات گیرنده</button><div id="receiverMsg"></div></div></section>
+<section id="route" class="section"><div class="card"><h2>📍 اطلاعات مسیر حمل</h2><div id="routeStep" style="display:none"><h3>مرحله ۳: مسیر حمل</h3>
 <div class="row"><div><label>مبدأ</label><input id="rt_origin"></div><div><label>مقصد</label><input id="rt_dest"></div></div>
 <label>تاریخ شروع حمل</label><input id="rt_date" placeholder="1405/08/24">
 <label>ساعت شروع حمل (اختیاری)</label><input id="rt_time" type="time">
@@ -91,6 +87,7 @@ footer button{font-size:13px;padding:10px}
 <label>پیش‌کرایه (ریال)</label><input id="rt_pre" inputmode="numeric">
 <label>پس‌کرایه (ریال)</label><input id="rt_post" inputmode="numeric">
 <button class="primary" onclick="saveRoute()">ذخیره مشخصات بارنامه</button><div id="rmsg"></div></div></div></section>
+class="primary" onclick="saveRoute()">ذخیره مشخصات بارنامه</button><div id="rmsg"></div></div></div></section>
 <section id="issue" class="section"><div class="card"><h2>🧾 صدور باربرگ واقعی</h2><p class="small">ورود به سامانه از صفحه رسمی باربرگ انجام می‌شود. اتصال خودکار فرم صدور پس از ورود هنوز تکمیل نشده است.</p><div class="status note">نوع و مشخصات فرستنده و گیرنده را به‌ترتیب در بخش «اطلاعات بارنامه حقیقی» تکمیل کنید.</div><div class="row"><div><label>شهر بارگیری</label><select id="api_origin_city"><option value="">انتخاب کنید</option></select></div><div><label>شهر تخلیه</label><select id="api_dest_city"><option value="">انتخاب کنید</option></select></div></div><div id="baseInfoStatus" class="status note" style="display:none">در حال دریافت خودکار اطلاعات مرجع…</div><div class="grid"><button class="primary" onclick="issueRealBol()">ارسال درخواست صدور</button><button class="secondary" onclick="startRealTransport()">شروع حمل</button><button class="secondary" onclick="trackRealTransport()">ثبت موقعیت GPS</button></div><label>شماره رسید تحویل برای پایان حمل</label><input id="end_receipt_no" inputmode="numeric"><button class="danger" onclick="endRealTransport()">ثبت پایان حمل</button><div id="automationStatus" class="status note">تکمیل خودکار: هنوز اجرا نشده است.</div><div id="apiStatus" class="status note">هنوز درخواستی ارسال نشده است.</div><div id="traceCode" class="item">کد رهگیری: —</div></div></section>
 </main>
 
@@ -187,9 +184,10 @@ function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
   refreshCounts();check();
 }
 function saveCargo(){save('cargo','cmsg')} function saveRoute(){save('route','rmsg')}
-function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()||!$("s_address").value.trim()||($("s_type").value==="1"&&!$("s_national").value.trim())){alert("مشخصات الزامی فرستنده را کامل کنید.");return;}$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
+function savePartyInfo(){save("route","rmsg");$("senderMsg").innerHTML='<div class="status ok">اطلاعات ذخیره شد.</div>';$("receiverMsg").innerHTML='<div class="status ok">اطلاعات ذخیره شد.</div>';}
+function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.");return;}go("receiver");$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
 function showSenderStep(){$("senderStep").style.display="block";$("receiverStep").style.display="none";$("routeStep").style.display="none";}
-function showRouteStep(){if(!$("r_name").value.trim()||!$("r_family").value.trim()||!$("r_phone").value.trim()||!$("r_address").value.trim()||($("r_type").value==="1"&&!$("r_national").value.trim())){alert("مشخصات الزامی گیرنده را کامل کنید.");return;}$("senderStep").style.display="none";$("receiverStep").style.display="none";$("routeStep").style.display="block";}
+function showRouteStep(){if(!$("r_name").value.trim()||!$("r_family").value.trim()||!$("r_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل گیرنده را کامل کنید.");return;}go("route");$("senderStep").style.display="none";$("receiverStep").style.display="none";$("routeStep").style.display="block";}
 function get(k){const o={};fields[k].forEach(id=>o[id]=$(id).value.trim());return o}
 function check(){
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route');
