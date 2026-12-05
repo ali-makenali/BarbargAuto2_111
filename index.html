@@ -41,7 +41,6 @@ footer button{font-size:13px;padding:10px}
 <main>
 <div class="tabs">
 <button class="tab active" data-s="home">🏠 خانه</button>
-<button class="tab" data-s="vehicle">🚚 خودرو</button>
 <button class="tab" data-s="driver">👤 راننده</button>
 <button class="tab" data-s="cargo">📦 بار</button>
 <button class="tab" data-s="route">📍 مسیر</button>
@@ -51,7 +50,6 @@ footer button{font-size:13px;padding:10px}
 <div class="card"><h2>شروع حمل جدید</h2>
 <p class="small">اطلاعات خودرو، راننده، بار و مسیر را ذخیره کن. برنامه قبل از مرحله نهایی همه موارد را بررسی می‌کند.</p>
 <div class="grid">
-<button class="secondary" onclick="go('vehicle')">🚚 اطلاعات خودرو</button>
 <button class="secondary" onclick="go('driver')">👤 اطلاعات راننده</button>
 <button class="secondary" onclick="go('cargo')">📦 اطلاعات بار</button>
 <button class="secondary" onclick="go('route')">📍 مبدأ و مقصد</button>
@@ -59,12 +57,7 @@ footer button{font-size:13px;padding:10px}
 <div class="card"><h2>⚠️ نکته مهم</h2><div class="status note">این ابزار فقط برای مدیریت و آماده‌سازی اطلاعات مربوط به <b>حمل واقعی</b> طراحی شده است. صدور یا ثبت نهایی باید توسط شما و از مسیر مجاز سامانه انجام شود.</div></div>
 </section>
 
-<section id="vehicle" class="section"><div class="card"><h2>🚚 مشخصات خودرو</h2>
-<label>پلاک</label><input id="v_plate" placeholder="مثال: 66 ع 267 ایران 42">
-<div class="row"><div><label>ظرفیت</label><input id="v_capacity" placeholder="مثال: 20 تن"></div><div><label>نوع بارگیر</label><input id="v_type" placeholder="مثال: باری"></div></div>
-<label>وضعیت بیمه شخص ثالث</label><select id="v_ins"><option value="">انتخاب کنید</option><option>دارد</option><option>ندارد</option></select>
-<label>وضعیت فعالیت</label><select id="v_active"><option value="">انتخاب کنید</option><option>فعال</option><option>غیرفعال</option></select>
-<button class="primary" onclick="saveVehicle()">ذخیره خودرو</button><div id="vmsg"></div></div></section>
+<div id="vehicleDataStore" hidden><input id="v_plate"><input id="v_capacity"><input id="v_type"><select id="v_ins"></select><select id="v_active"></select><div id="vmsg"></div></div>
 
 <section id="driver" class="section"><div class="card"><h2>👤 مشخصات راننده</h2>
 <label>نام و نام خانوادگی</label><input id="d_name">
