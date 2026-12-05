@@ -249,18 +249,28 @@ class BarbargAutomationService : AccessibilityService() {
             }
 
             if (!prefs.getBoolean("plate_selected", false)) {
-                val matchingPlate = plateOptions.firstOrNull { option ->
-                    tryClickExactValue(nodes, option) || tryClickValue(nodes, option)
+                // Each driver has only one plate, so choose the first actual plate
+                // option shown by the official app; do not require a stored plate match.
+                val firstVisiblePlate = nodes.firstOrNull { node ->
+                    if (!node.isVisibleToUser || !node.isEnabled) return@firstOrNull false
+                    val label = normalize(nodeText(node)).trim()
+                    if (label.isBlank() || label in listOf(
+                            normalize("انتخاب پلاک"), normalize("پلاک"),
+                            normalize("ادامه"), normalize("مرحله بعد")
+                        )) return@firstOrNull false
+                    val digitCount = label.count { it.isDigit() }
+                    digitCount >= 5 && node.childCount == 0
                 }
-                if (matchingPlate != null) {
+                if (firstVisiblePlate != null && performClick(firstVisiblePlate)) {
+                    val chosenPlate = nodeText(firstVisiblePlate)
                     prefs.edit().putBoolean("plate_selected", true)
-                        .putString("selected_plate", matchingPlate).apply()
-                    setStatus("پلاک ثبت‌شده در اطلاعات خودرو از فهرست قابل مشاهده انتخاب شد؛ منتظر دکمه ادامه هستم.",
+                        .putString("selected_plate", chosenPlate).apply()
+                    setStatus("اولین پلاک نمایش‌داده‌شده در فهرست انتخاب شد؛ منتظر دکمه ادامه هستم.",
                         "plate_selected_waiting_continue", screen)
                     return
                 }
-                setStatus("فهرست پلاک‌ها باز شد، اما پلاک متناظر با خودروی انتخاب‌شده در اطلاعات پروژه دیده نشد؛ پلاک دیگری به‌صورت حدسی انتخاب نمی‌شود.",
-                    "waiting_matching_plate", screen)
+                setStatus("فهرست «انتخاب پلاک» باز است، اما هنوز گزینه پلاک قابل انتخابی دیده نمی‌شود؛ منتظر بارگذاری فهرست هستم.",
+                    "waiting_visible_plate_option", screen)
                 return
             }
 
