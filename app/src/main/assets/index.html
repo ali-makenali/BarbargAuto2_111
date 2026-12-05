@@ -43,8 +43,8 @@ footer button{font-size:13px;padding:10px}
 <div class="tabs">
 <button class="tab active" data-s="home">🏠 خانه</button>
 <button class="tab" data-s="driver">👤 راننده</button>
-<button class="tab" data-s="cargo">📦 بار</button>
-<button class="tab" data-s="sender">👤 فرستنده</button><button class="tab" data-s="receiver">👤 گیرنده</button><button class="tab" data-s="route">📍 مسیر</button><button class="tab" data-s="issue">🧾 صدور باربرگ</button>
+<button class="tab" data-s="sender">👤 فرستنده</button><button class="tab" data-s="receiver">👤 گیرنده</button>
+<button class="tab" data-s="cargo">📦 بار</button><button class="tab" data-s="route">📍 مسیر</button><button class="tab" data-s="issue">🧾 صدور باربرگ</button>
 </div>
 
 <section id="home" class="section active">
@@ -71,14 +71,14 @@ footer button{font-size:13px;padding:10px}
 <label>رتبه (در صورت وجود)</label><input id="d_rank">
 <button class="primary" onclick="saveDriver()">ذخیره راننده</button><div id="dmsg"></div><h3>فهرست رانندگان ذخیره‌شده</h3><div id="driverList"></div></div></section>
 
+<section id="sender" class="section"><div class="card"><h2>👤 اطلاعات فرستنده</h2><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>شماره موبایل</label><input id="s_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات فرستنده</button><div id="senderMsg"></div></div></section>
+<section id="receiver" class="section"><div class="card"><h2>👤 اطلاعات گیرنده</h2><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>شماره موبایل</label><input id="r_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات گیرنده</button><div id="receiverMsg"></div></div></section>
 <section id="cargo" class="section"><div class="card"><h2>📦 مشخصات کالا</h2>
 <label>نام کالا</label><input id="c_name" placeholder="مثال: ماسه">
 <label>نوع بسته‌بندی</label><input id="c_pack" placeholder="مثال: فله">
 <div class="row"><div><label>وزن خالص (کیلوگرم)</label><input id="c_weight" inputmode="decimal" placeholder="مثال: 20000"></div><div><label>مقدار / تعداد بسته</label><input id="c_count" inputmode="decimal" placeholder="مثال: 1"></div></div>
 <label>ارزش تقریبی کالا (ریال)</label><input id="c_value" inputmode="numeric"><label>نوع کالا (فهرست رسمی UTCMS)</label><select id="api_good_id"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>گروه کالا</label><select id="api_good_type"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>نوع بسته‌بندی</label><select id="api_packing_id"><option value="">پس از اتصال بارگذاری می‌شود</option></select><label>هزینه بیمه (ریال)</label><input id="api_insurance" inputmode="numeric" value="0">
 <label>توضیحات</label><textarea id="c_note"></textarea>
-<section id="sender" class="section"><div class="card"><h2>👤 اطلاعات فرستنده</h2><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>شماره موبایل</label><input id="s_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات فرستنده</button><div id="senderMsg"></div></div></section>
-<section id="receiver" class="section"><div class="card"><h2>👤 اطلاعات گیرنده</h2><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>شماره موبایل</label><input id="r_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات گیرنده</button><div id="receiverMsg"></div></div></section>
 <section id="route" class="section"><div class="card"><h2>📍 اطلاعات مسیر حمل</h2><div id="routeStep" style="display:none"><h3>مرحله ۳: مسیر حمل</h3>
 <div class="row"><div><label>مبدأ</label><input id="rt_origin"></div><div><label>مقصد</label><input id="rt_dest"></div></div>
 <label>تاریخ شروع حمل</label><input id="rt_date" placeholder="1405/08/24">
