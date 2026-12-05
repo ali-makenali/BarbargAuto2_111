@@ -33,8 +33,22 @@ class BarbargAutomationService : AccessibilityService() {
     private var lastScheduledAt = 0L
     private var lastStatus = ""
     private val clickedActions = mutableSetOf<String>()
+    private val automationWatchdog = object : Runnable {
+        override fun run() {
+            if (!prefs.getBoolean("automation_requested", false)) return
+            processCurrentScreen()
+            handler.postDelayed(this, 900L)
+        }
+    }
 
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+
+    private fun startAutomationWatchdog() {
+        handler.removeCallbacks(automationWatchdog)
+        if (prefs.getBoolean("automation_requested", false)) {
+            handler.postDelayed(automationWatchdog, 500L)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -49,6 +63,9 @@ class BarbargAutomationService : AccessibilityService() {
         }
         prefs.edit().putBoolean("service_connected", true)
             .putString("service_status", "سرویس تکمیل خودکار فعال است.").apply()
+        // Resume an already requested session even if Android does not emit a fresh
+        // content-change event when the official app returns to the foreground.
+        startAutomationWatchdog()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
@@ -67,7 +84,8 @@ class BarbargAutomationService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         if (now - lastScheduledAt < 450L) return
         lastScheduledAt = now
-        handler.postDelayed({ processCurrentScreen() }, 300L)
+        startAutomationWatchdog()
+        handler.postDelayed({ processCurrentScreen() }, 250L)
     }
 
     private fun processCurrentScreen() {
