@@ -170,10 +170,17 @@ class BarbargAutomationService : AccessibilityService() {
             return
         }
 
-        if (!prefs.getBoolean("target_clicked", false) &&
-            (containsPhrase(normalizedScreen, "بارنامه حقیقی شهری") ||
-             containsPhrase(normalizedScreen, "بارنامه حقیقی"))) {
-            if (clickAnyText(nodes, listOf("بارنامه حقیقی شهری", "بارنامه حقیقی"))) {
+        val realUrbanBolLabels = listOf(
+            "بارنامه شهری حقیقی",
+            "بارنامه حقیقی شهری",
+            "بارنامه حقیقی"
+        )
+        val hasRealUrbanBolOption = realUrbanBolLabels.any { containsPhrase(normalizedScreen, it) }
+
+        if (!prefs.getBoolean("target_clicked", false) && hasRealUrbanBolOption) {
+            // The official app has used both word orders in different UI versions.
+            // Prefer the exact current label before the shorter fallback phrase.
+            if (clickAnyText(nodes, realUrbanBolLabels)) {
                 prefs.edit().putBoolean("target_clicked", true).putInt("workflow_step", 2)
                     .putString("stage", "sender_information").apply()
                 setStatus("دکمه «بارنامه حقیقی شهری» انتخاب شد؛ در حال بررسی فرم بعدی.", "opening_real_bol", screen)
