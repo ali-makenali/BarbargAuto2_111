@@ -512,15 +512,28 @@ class BarbargAutomationService : AccessibilityService() {
 
         // Form captions are: "نام(اجباری)", "نام خانوادگی(اجباری)",
         // and "شماره همراه" with the mobile hint beginning "(۰۹)".
-        val screenText = normalize(nodes.joinToString(" ") { nodeText(it) })
+        // Include WebView input hints/placeholders as well as visible labels.
+        val screenText = normalize(nodes.joinToString(" ") { node ->
+            buildString {
+                append(nodeText(node))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    append(" ")
+                    append(node.hintText?.toString().orEmpty())
+                }
+                append(" ")
+                append(node.contentDescription?.toString().orEmpty())
+            }
+        })
         val hasNameCaption = screenText.contains(normalize("نام(اجباری)")) ||
             screenText.contains(normalize("نام (اجباری)"))
         val hasLastNameCaption = screenText.contains(normalize("نام خانوادگی(اجباری)")) ||
             screenText.contains(normalize("نام خانوادگی (اجباری)"))
-        val hasMobileCaption = screenText.contains(normalize("شماره همراه")) ||
-            screenText.contains(normalize("(۰۹)")) || screenText.contains("(09)")
-        if (!hasNameCaption || !hasLastNameCaption || !hasMobileCaption) return false
+        // The mobile input is specifically identified by its "(۰۹)" placeholder.
+        val hasMobilePlaceholder = screenText.contains("(09)") ||
+            screenText.contains(normalize("(۰۹)"))
+        if (!hasNameCaption || !hasLastNameCaption || !hasMobilePlaceholder) return false
 
+        // Preserve the form's visual order: name, family name, mobile (09...).
         val ordered = fields.take(3)
         return ordered.indices.all { index ->
             val field = ordered[index]
