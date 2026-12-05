@@ -174,7 +174,8 @@ class BarbargAutomationService : AccessibilityService() {
             (containsPhrase(normalizedScreen, "بارنامه حقیقی شهری") ||
              containsPhrase(normalizedScreen, "بارنامه حقیقی"))) {
             if (clickAnyText(nodes, listOf("بارنامه حقیقی شهری", "بارنامه حقیقی"))) {
-                prefs.edit().putBoolean("target_clicked", true).putString("stage", "opening_real_bol").apply()
+                prefs.edit().putBoolean("target_clicked", true).putInt("workflow_step", 2)
+                    .putString("stage", "sender_information").apply()
                 setStatus("دکمه «بارنامه حقیقی شهری» انتخاب شد؛ در حال بررسی فرم بعدی.", "opening_real_bol", screen)
                 return
             }
@@ -182,23 +183,49 @@ class BarbargAutomationService : AccessibilityService() {
             return
         }
 
-        val driverName = payload.optString("DriverName")
-        val driverCode = payload.optString("DriverNationalCode")
-        val plate = payload.optString("PlaqueID")
+        val workflowStep = prefs.getInt("workflow_step", 1)
 
-        if (containsPhrase(normalizedScreen, "خودرو") || containsPhrase(normalizedScreen, "پلاک")) {
-            if (!prefs.getBoolean("vehicle_selected", false) &&
-                (tryClickValue(nodes, plate) || tryClickValue(nodes, payload.optString("VehiclePlate")))) {
-                prefs.edit().putBoolean("vehicle_selected", true).apply()
-                setStatus("خودرو و پلاک انتخاب شد.", "vehicle_selected", screen)
+        // Enforce the requested order: sender, receiver, vehicle, driver, cargo, value, origin, destination.
+        if (workflowStep == 2 || workflowStep == 3) {
+            val expectedParty = if (workflowStep == 2) "فرستنده" else "گیرنده"
+            if (containsPhrase(normalizedScreen, expectedParty)) {
+                val partyFill = fillVisibleFields(nodes, screen, payload)
+                if (partyFill.recognized > 0 && partyFill.unfilled == 0) {
+                    val next = findNextAction(nodes, normalizedScreen)
+                    if (next.isNotBlank() && clickText(nodes, next)) {
+                        val following = workflowStep + 1
+                        prefs.edit().putInt("workflow_step", following)
+                            .putString("stage", if (following == 3) "receiver_information" else "vehicle_selection").apply()
+                        setStatus("اطلاعات " + expectedParty + " تکمیل شد؛ مرحله بعد طبق ترتیب انتخابی باز می‌شود.",
+                            "workflow_step_" + following, screen)
+                        return
+                    }
+                }
+                setStatus("در حال تکمیل اطلاعات " + expectedParty + "؛ تا تکمیل این بخش به مرحله بعد نمی‌روم.",
+                    "workflow_party_" + workflowStep, screen)
                 return
             }
         }
 
-        if (containsPhrase(normalizedScreen, "راننده")) {
+        val driverName = payload.optString("DriverName")
+        val driverCode = payload.optString("DriverNationalCode")
+        val plate = payload.optString("PlaqueID")
+
+        if (workflowStep == 4 && (containsPhrase(normalizedScreen, "خودرو") || containsPhrase(normalizedScreen, "پلاک"))) {
+            if (!prefs.getBoolean("vehicle_selected", false) &&
+                (tryClickValue(nodes, plate) || tryClickValue(nodes, payload.optString("VehiclePlate")))) {
+                prefs.edit().putBoolean("vehicle_selected", true).putInt("workflow_step", 5)
+                    .putString("stage", "driver_selection").apply()
+                setStatus("خودرو و پلاک انتخاب شد؛ مرحله بعد انتخاب راننده است.", "vehicle_selected", screen)
+                return
+            }
+        }
+
+        if (workflowStep == 5 && containsPhrase(normalizedScreen, "راننده")) {
             if (!prefs.getBoolean("driver_selected", false) &&
                 (tryClickValue(nodes, driverName) || tryClickValue(nodes, driverCode))) {
-                prefs.edit().putBoolean("driver_selected", true).apply()
+                prefs.edit().putBoolean("driver_selected", true).putInt("workflow_step", 6)
+                    .putString("stage", "cargo_selection").apply()
                 setStatus("راننده انتخاب شد؛ مرحله بعد «ثبت کالای جدید» است.", "driver_selected", screen)
                 return
             }
@@ -209,11 +236,12 @@ class BarbargAutomationService : AccessibilityService() {
             }
         }
 
-        if (!prefs.getBoolean("new_cargo_clicked", false) &&
+        if (workflowStep == 6 && !prefs.getBoolean("new_cargo_clicked", false) &&
             containsPhrase(normalizedScreen, "ثبت کالای جدید") &&
             prefs.getBoolean("driver_selected", false)) {
             if (clickText(nodes, "ثبت کالای جدید")) {
-                prefs.edit().putBoolean("new_cargo_clicked", true).putString("stage", "new_cargo").apply()
+                prefs.edit().putBoolean("new_cargo_clicked", true).putInt("workflow_step", 60)
+                    .putString("stage", "new_cargo").apply()
                 setStatus("«ثبت کالای جدید» انتخاب شد؛ در حال تکمیل مشخصات و فهرست کالا.", "new_cargo", screen)
                 return
             }
@@ -226,22 +254,42 @@ class BarbargAutomationService : AccessibilityService() {
             prefs.edit().putBoolean("driver_selected", true).apply()
         }
 
-        val optionAction = selectVisibleOptions(nodes, screen, payload)
-        if (optionAction.isNotBlank()) {
-            setStatus(optionAction, "selecting_lists", screen)
-            return
+        val activeStep = prefs.getInt("workflow_step", 1)
+        val expectedScreen = when (activeStep) {
+            60 -> containsPhrase(normalizedScreen, "کالا") || containsPhrase(normalizedScreen, "ثبت کالای جدید")
+            7 -> containsPhrase(normalizedScreen, "ارزش")
+            8 -> containsPhrase(normalizedScreen, "مبدا") || containsPhrase(normalizedScreen, "بارگیری")
+            9 -> containsPhrase(normalizedScreen, "مقصد") || containsPhrase(normalizedScreen, "تخلیه")
+            else -> false
         }
-
-        val fillResult = fillVisibleFields(nodes, screen, payload)
-        if (fillResult.changed > 0) {
-            setStatus("تعداد " + fillResult.changed + " فیلد در این صفحه تکمیل شد؛ در حال ادامه مراحل.", "filling_form", screen)
-        }
-
-        if (fillResult.recognized > 0 && fillResult.unfilled == 0) {
-            val nextLabel = findNextAction(nodes, normalizedScreen)
-            if (nextLabel.isNotBlank() && clickText(nodes, nextLabel)) {
-                setStatus("اطلاعات این مرحله تکمیل شد؛ مرحله بعد باز می‌شود.", "next_step", screen)
+        if (expectedScreen) {
+            val optionAction = selectVisibleOptions(nodes, screen, payload)
+            if (optionAction.isNotBlank()) {
+                setStatus(optionAction, "selecting_lists", screen)
                 return
+            }
+
+            val fillResult = fillVisibleFields(nodes, screen, payload)
+            if (fillResult.changed > 0) {
+                setStatus("تعداد " + fillResult.changed + " فیلد از مرحله " + activeStep +
+                    " تکمیل شد؛ در حال بررسی ادامه همین مرحله.", "filling_form", screen)
+            }
+
+            if (fillResult.recognized > 0 && fillResult.unfilled == 0) {
+                val nextLabel = findNextAction(nodes, normalizedScreen)
+                if (nextLabel.isNotBlank() && clickText(nodes, nextLabel)) {
+                    val following = when (activeStep) { 60 -> 7; 7 -> 8; 8 -> 9; else -> 10 }
+                    prefs.edit().putInt("workflow_step", following)
+                        .putString("stage", when (following) {
+                            7 -> "cargo_value"
+                            8 -> "origin_information"
+                            9 -> "destination_information"
+                            else -> "final_review"
+                        }).apply()
+                    setStatus("مرحله " + activeStep + " تکمیل شد؛ مرحله بعد طبق ترتیب تعیین‌شده باز می‌شود.",
+                        "workflow_step_" + following, screen)
+                    return
+                }
             }
         }
 
