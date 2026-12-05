@@ -564,6 +564,7 @@ class BarbargAutomationService : AccessibilityService() {
         }
 
         // Last resort: tap the center of the matched visible control, not a guessed screen coordinate.
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
         return try {
             val rect = android.graphics.Rect()
             node.getBoundsInScreen(rect)
