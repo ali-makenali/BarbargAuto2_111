@@ -519,12 +519,13 @@ class BarbargAutomationService : AccessibilityService() {
             node.getBoundsInScreen(rect)
             "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
         }
-        if (fields.size < 6) return false
+        // Some official-app versions show only five fields on this page,
+        // while others show six. Requiring exactly six caused the whole form
+        // fill to abort before entering even the first value.
+        // Require only the three mandatory contact fields. Fill up to three
+        // additional visible optional fields with "0", if they exist.
+        if (fields.size < 3) return false
 
-        // The screenshots show six inputs in fixed top-to-bottom order:
-        // name, family name, mobile, followed by three optional inputs.
-        // Keep the first three sourced from the saved party data and set the
-        // remaining three to "0" on both sender and receiver screens.
         val ordered = fields.take(6)
         var allVerified = true
         ordered.forEachIndexed { index, field ->
