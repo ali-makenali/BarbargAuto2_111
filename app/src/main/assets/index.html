@@ -197,7 +197,7 @@ function check(){
  ['خودرو: ظرفیت',!!v.v_capacity],['خودرو: نوع بارگیر',!!v.v_type],
  ['راننده: نام',!!d.d_name],['راننده: کد ملی',!!d.d_national],['راننده: همراه',!!d.d_phone],
  ['بار: نام کالا',!!c.c_name],['بار: نوع بسته‌بندی',!!c.c_pack],['بار: وزن/حجم',!!c.c_weight],
- ['مسیر: فرستنده',!!sName(r)],['مسیر: گیرنده',!!rName(r)],['مسیر: مبدأ',!!r.rt_origin],['مسیر: مقصد',!!r.rt_dest],['تاریخ شروع حمل',!!r.rt_date]
+ ['مسیر: فرستنده',!!sName(r)],['مسیر: گیرنده',!!rName(r)],['مسیر: مبدأ',!!r.rt_origin],['مسیر: مقصد',!!r.rt_dest],['شهر بارگیری',!!$('api_origin_city').value],['شهر تخلیه',!!$('api_dest_city').value],['تاریخ شروع حمل',!!r.rt_date]
  ];
  const checks=$('checks'); if(checks) checks.innerHTML=tests.map(x=>'<div class="status '+(x[1]?'ok':'bad')+'">'+(x[1]?'✓':'✕')+' '+x[0]+'</div>').join('');
  return tests.every(x=>x[1]);
@@ -233,7 +233,9 @@ function exportData(){
 function clearAll(){if(confirm('همه اطلاعات ذخیره‌شده از این مرورگر پاک شود؟')){for(const k in fields)localStorage.removeItem('barbot_'+k);location.reload()}}
 function apiStatus(ok,msg,trace){const el=$('apiStatus');if(el){el.className='status '+(ok?'ok':'bad');el.textContent=msg||'';}const dash=$('dashboardApi');if(dash)dash.textContent=msg||'';if(trace){const t=$('traceCode');if(t)t.textContent='کد رهگیری: '+trace;const d=$('dashboardTrace');if(d)d.textContent=trace;}}
 function parseList(raw){let x=raw;try{if(typeof x==='string')x=JSON.parse(x);if(x&&typeof x.d==='string')x=JSON.parse(x.d);else if(x&&x.d!==undefined)x=x.d;}catch(e){return [];}if(Array.isArray(x))return x;if(x&&Array.isArray(x.KeyValueCnt))return x.KeyValueCnt;if(x&&Array.isArray(x.Items))return x.Items;return [];}
-function fillSelect(id,items,kind){const el=$(id);if(!el)return;const old=el.value;el.innerHTML='<option value="">انتخاب کنید</option>';items.forEach(x=>{let key,label;if(kind==='provinceCities'){key=x.CITYCODE||x.CityCode||x.Key;label=(x.CITYDESC||x.CityDesc||x.Value||'')+(x.PROVINCEDESC?' — '+x.PROVINCEDESC:'');}else{key=x.Key||x.GoodID||x.ID||x.Id;label=x.Value||x.GoodName||x.Description||x.Name||String(key||'');}if(key!==undefined&&key!==null&&String(key)!==''){const o=document.createElement('option');o.value=String(key);o.textContent=String(label);el.appendChild(o);}});if(old)el.value=old;}
+function getSavedCity(id){try{return localStorage.getItem('barbot_'+id)||'';}catch(e){return '';}}
+function saveCity(id){try{localStorage.setItem('barbot_'+id,$(id).value);}catch(e){}}
+function fillSelect(id,items,kind){const el=$(id);if(!el)return;const old=el.value;const saved=getSavedCity(id);el.innerHTML='<option value="">انتخاب کنید</option>';items.forEach(x=>{let key,label;if(kind==='provinceCities'){key=x.CITYCODE||x.CityCode||x.Key;label=(x.CITYDESC||x.CityDesc||x.Value||'')+(x.PROVINCEDESC?' — '+x.PROVINCEDESC:'');}else{key=x.Key||x.GoodID||x.ID||x.Id;label=x.Value||x.GoodName||x.Description||x.Name||String(key||'');}if(key!==undefined&&key!==null&&String(key)!==''){const o=document.createElement('option');o.value=String(key);o.textContent=String(label);el.appendChild(o);}});const preferred=saved||old;if(preferred&&Array.from(el.options).some(o=>o.value===preferred))el.value=preferred;}
 window.onBaseInfo=function(raw){try{const r=typeof raw==='string'?JSON.parse(raw):raw;if(!r.success){$('baseInfoStatus').className='status bad';$('baseInfoStatus').textContent=r.kind+': '+r.data;return;}const rows=parseList(r.data);if(r.kind==='loadingTypes')fillSelect('v_type',rows,r.kind);if(r.kind==='goods')fillSelect('api_good_id',rows,r.kind);if(r.kind==='goodTypes')fillSelect('api_good_type',rows,r.kind);if(r.kind==='packingTypes')fillSelect('api_packing_id',rows,r.kind);if(r.kind==='provinceCities'){fillSelect('api_origin_city',rows,r.kind);fillSelect('api_dest_city',rows,r.kind);}$('baseInfoStatus').className='status ok';$('baseInfoStatus').textContent='فهرست '+r.kind+' دریافت شد: '+rows.length+' مورد.';}catch(e){$('baseInfoStatus').className='status bad';$('baseInfoStatus').textContent='خطا در خواندن فهرست: '+e.message;}};
 function openOfficialBarbarg(){if(!window.BarbargNative){apiStatus(false,'پل ارتباطی بومی فعال نیست');return;}window.BarbargNative.openOfficialBarbarg();}
 function enableAutomation(){if(!window.BarbargNative){apiStatus(false,'پل ارتباطی بومی فعال نیست');return;}window.BarbargNative.enableAutomation();}
@@ -258,6 +260,9 @@ function initializeNativeBridge(attempt=0){
  apiStatus(false,'پل بومی اندروید در این صفحه در دسترس نیست. این نسخه احتمالاً خارج از WebView برنامه یا با APK ناسازگار اجرا شده است.');
  load();renderHistory();
 }
+['api_origin_city','api_dest_city'].forEach(id=>{const el=$(id);if(el)el.addEventListener('change',()=>saveCity(id));});
+// Save sender, receiver and route details as the user completes them, so they are reused on later shipments.
+fields.route.forEach(id=>{const el=$(id);if(el)el.addEventListener('change',()=>{try{const draft=get('route');if(window.BarbargNative)window.BarbargNative.saveLocalRecord('route','current',JSON.stringify(draft));else localStorage.setItem('barbot_route',JSON.stringify(draft));}catch(e){}});});
 document.addEventListener('DOMContentLoaded',()=>initializeNativeBridge());
 if(document.readyState!=='loading')initializeNativeBridge();
 </script>
