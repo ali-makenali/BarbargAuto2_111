@@ -237,7 +237,7 @@ class BarbargAutomationService : AccessibilityService() {
         for (node in fields) {
             val isPassword = (node.inputType and 0x80) != 0 ||
                 (node.inputType and 0x1000) != 0 ||
-                node.hintText?.toString()?.contains("رمز", true) == true
+                false
             val value = if (isPassword) password else nationalCode
             if (value.isBlank()) continue
             val current = node.text?.toString().orEmpty()
