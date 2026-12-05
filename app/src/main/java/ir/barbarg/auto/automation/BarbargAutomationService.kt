@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.graphics.Path
+import android.accessibilityservice.GestureDescription
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.util.Base64
@@ -111,18 +113,17 @@ class BarbargAutomationService : AccessibilityService() {
                     containsPhrase(label, "حاصل") || containsPhrase(label, "جواب")) &&
                     !node.text?.toString().isNullOrBlank()
             }
-            val fieldsReady = loginFill.usernameReady && loginFill.passwordReady && captchaReady
-            if (fieldsReady && !prefs.getBoolean("login_clicked", false) &&
+            if (!prefs.getBoolean("login_clicked", false) &&
                 clickAnyText(nodes, listOf("ورود", "ورود به سامانه", "ورود کاربران"))) {
                 prefs.edit().putBoolean("login_clicked", true).putString("stage", "login_submitted").apply()
-                setStatus("کد ملی و رمز ذخیره‌شده تکمیل شد و دکمه ورود انتخاب شد؛ منتظر پاسخ سامانه هستم.", "login_submitted", screen)
+                setStatus("دکمه ورود انتخاب شد؛ منتظر پاسخ سامانه هستم.", "login_submitted", screen)
                 return
             }
             val detail = when {
-                !loginFill.usernameReady -> "کد ملی راننده در فیلد ورود شناسایی یا تکمیل نشد."
-                !loginFill.passwordReady -> "رمز مشترک ذخیره‌شده در فیلد رمز تکمیل نشد."
-                !captchaReady -> "عبارت امنیتی نمایش داده شده؛ آن را وارد کنید تا دکمه ورود انتخاب شود."
-                else -> "اطلاعات ورود تکمیل شد اما دکمه ورود در ساختار قابل‌دسترسی صفحه پیدا نشد."
+                !loginFill.usernameReady -> "صفحه ورود دیده شد، اما کد ملی از فیلد قابل‌دسترسی تأیید نشد."
+                !loginFill.passwordReady -> "صفحه ورود دیده شد، اما رمز ذخیره‌شده در فیلد رمز تأیید نشد."
+                !captchaReady -> "عبارت امنیتی نمایش داده شده؛ ابتدا آن را تکمیل کنید."
+                else -> "فیلدها بررسی شدند، اما دکمه ورود در ساختار دسترس‌پذیری پیدا نشد؛ متن صفحه برای تشخیص ثبت شد."
             }
             setStatus(detail, "waiting_login_fields", screen)
             return
@@ -505,20 +506,39 @@ class BarbargAutomationService : AccessibilityService() {
     }
 
     private fun performClick(node: AccessibilityNodeInfo): Boolean {
+        // Some official-app WebViews expose the HTML button text as a non-clickable
+        // accessibility node. Try ACTION_CLICK on the text node and its ancestors first.
+        try {
+            if (node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        } catch (_: Exception) { }
+
         var current: AccessibilityNodeInfo? = node
         var depth = 0
-        while (current != null && depth < 5) {
-            if (current.isClickable && current.isEnabled) {
-                return try {
-                    current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                } catch (_: Exception) {
-                    false
-                }
+        while (current != null && depth < 7) {
+            if (current.isEnabled && current.isClickable) {
+                try {
+                    if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                } catch (_: Exception) { }
             }
             current = current.parent
             depth++
         }
-        return false
+
+        // Last resort: tap the center of the matched visible control, not a guessed screen coordinate.
+        return try {
+            val rect = android.graphics.Rect()
+            node.getBoundsInScreen(rect)
+            if (!node.isVisibleToUser || rect.width() <= 0 || rect.height() <= 0) return false
+            val x = rect.exactCenterX()
+            val y = rect.exactCenterY()
+            val path = Path().apply { moveTo(x, y) }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun collectNodes(
