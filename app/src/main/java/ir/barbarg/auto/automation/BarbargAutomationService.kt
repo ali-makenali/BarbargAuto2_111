@@ -198,18 +198,18 @@ class BarbargAutomationService : AccessibilityService() {
             if (containsPhrase(normalizedScreen, expectedParty)) {
                 val partyResult = fillPartyContactFields(nodes, payload, workflowStep == 2)
                 if (partyResult) {
-                    val confirmLabels = listOf("تایید", "تأیید", "تایید اطلاعات", "تأیید اطلاعات")
-                    if (clickAnyText(nodes, confirmLabels)) {
+                    val continueLabels = listOf("ادامه", "ادامه فرایند", "ادامه فرآیند", "مرحله بعد")
+                    if (clickAnyText(nodes, continueLabels)) {
                         val following = workflowStep + 1
                         prefs.edit().putInt("workflow_step", following)
                             .putString("stage", if (following == 3) "receiver_information" else "vehicle_selection").apply()
                         setStatus("نام، نام خانوادگی و شماره همراه " + expectedParty +
-                            " وارد شد و دکمه تأیید انتخاب شد؛ منتظر صفحه بعد هستم.",
+                            " وارد شد و دکمه ادامه انتخاب شد؛ منتظر صفحه بعد هستم.",
                             "workflow_step_" + following, screen)
                         return
                     }
-                    setStatus("سه کادر " + expectedParty + " تکمیل شد، اما دکمه تأیید پیدا نشد؛ مرحله بعد اجرا نمی‌شود.",
-                        "party_confirm_not_found_" + workflowStep, screen)
+                    setStatus("سه کادر " + expectedParty + " تکمیل شد، اما دکمه ادامه پیدا نشد؛ مرحله بعد اجرا نمی‌شود.",
+                        "party_continue_not_found_" + workflowStep, screen)
                     return
                 }
                 setStatus("فرم " + expectedParty +
