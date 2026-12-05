@@ -9,6 +9,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
 /**
@@ -94,29 +99,32 @@ class BarbargAutomationService : AccessibilityService() {
         }
 
         if (isLoginScreen(normalizedScreen)) {
+            val loginFill = fillLoginCredentials(nodes)
             val editable = nodes.filter { it.isVisibleToUser && it.isEditable }
-            val usernameReady = editable.any { it.text?.toString()?.trim()?.isNotEmpty() == true &&
-                (containsPhrase(normalizedScreen, "کد ملی") || containsPhrase(normalizedScreen, "نام کاربری")) }
-            val passwordReady = editable.any { node ->
-                node.text?.toString()?.trim()?.isNotEmpty() == true &&
-                    (node.inputType and 0x80) != 0
-            } || editable.any { it.text?.toString()?.trim()?.isNotEmpty() == true && editable.size >= 2 }
             val captchaRequired = containsPhrase(normalizedScreen, "عبارت امنیتی") ||
                 containsPhrase(normalizedScreen, "کد امنیتی") ||
                 containsPhrase(normalizedScreen, "حاصل جمع") ||
                 containsPhrase(normalizedScreen, "captcha")
-            val captchaReady = !captchaRequired || editable.any {
-                it.text?.toString()?.trim()?.isNotEmpty() == true &&
-                    (it.inputType and 0x80) == 0 &&
-                    it.text?.toString()?.trim()?.length in 1..5
+            val captchaReady = !captchaRequired || editable.any { node ->
+                val label = fieldLabel(nodes, nodes.indexOf(node), node)
+                (containsPhrase(label, "captcha") || containsPhrase(label, "امنیتی") ||
+                    containsPhrase(label, "حاصل") || containsPhrase(label, "جواب")) &&
+                    !node.text?.toString().isNullOrBlank()
             }
-            if (usernameReady && passwordReady && captchaReady &&
-                !prefs.getBoolean("login_clicked", false) && clickAnyText(nodes, listOf("ورود", "ورود به سامانه", "ورود کاربران"))) {
+            val fieldsReady = loginFill.usernameReady && loginFill.passwordReady && captchaReady
+            if (fieldsReady && !prefs.getBoolean("login_clicked", false) &&
+                clickAnyText(nodes, listOf("ورود", "ورود به سامانه", "ورود کاربران"))) {
                 prefs.edit().putBoolean("login_clicked", true).putString("stage", "login_submitted").apply()
-                setStatus("دکمه ورود انتخاب شد؛ منتظر پاسخ سامانه هستم.", "login_submitted", screen)
+                setStatus("کد ملی و رمز ذخیره‌شده تکمیل شد و دکمه ورود انتخاب شد؛ منتظر پاسخ سامانه هستم.", "login_submitted", screen)
                 return
             }
-            setStatus("صفحه ورود شناسایی شد؛ ابتدا کد ملی، رمز و در صورت نمایش، عبارت امنیتی را در اپ رسمی تکمیل کنید. سپس دکمه ورود انتخاب می‌شود.", "waiting_login_fields", screen)
+            val detail = when {
+                !loginFill.usernameReady -> "کد ملی راننده در فیلد ورود شناسایی یا تکمیل نشد."
+                !loginFill.passwordReady -> "رمز مشترک ذخیره‌شده در فیلد رمز تکمیل نشد."
+                !captchaReady -> "عبارت امنیتی نمایش داده شده؛ آن را وارد کنید تا دکمه ورود انتخاب شود."
+                else -> "اطلاعات ورود تکمیل شد اما دکمه ورود در ساختار قابل‌دسترسی صفحه پیدا نشد."
+            }
+            setStatus(detail, "waiting_login_fields", screen)
             return
         }
 
@@ -198,6 +206,50 @@ class BarbargAutomationService : AccessibilityService() {
         if (fillResult.changed == 0 && fillResult.recognized == 0) {
             setStatus("صفحه اپ رسمی شناسایی شد؛ برای تطبیق دقیق‌تر، متن قابل‌مشاهده این صفحه ثبت شد. هیچ دکمه نامطمئنی انتخاب نشد.", "unmatched_screen", screen)
         }
+    }
+
+    private data class LoginFillResult(val usernameReady: Boolean, val passwordReady: Boolean)
+
+    private fun readSavedDriverPassword(): String {
+        return try {
+            val credentials = getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE)
+            val iv = credentials.getString("password_iv", null) ?: return ""
+            val data = credentials.getString("password_data", null) ?: return ""
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val key = store.getKey("barname_driver_password_key", null) as? SecretKey ?: return ""
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun fillLoginCredentials(nodes: List<AccessibilityNodeInfo>): LoginFillResult {
+        val credentials = getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE)
+        val nationalCode = credentials.getString("driver_national_code", "").orEmpty()
+        val password = readSavedDriverPassword()
+        val fields = nodes.filter { it.isVisibleToUser && it.isEditable }
+        if (fields.isEmpty()) return LoginFillResult(false, false)
+
+        var usernameReady = false
+        var passwordReady = false
+        for (node in fields) {
+            val isPassword = (node.inputType and 0x80) != 0 ||
+                (node.inputType and 0x1000) != 0 ||
+                node.hintText?.toString()?.contains("رمز", true) == true
+            val value = if (isPassword) password else nationalCode
+            if (value.isBlank()) continue
+            val current = node.text?.toString().orEmpty()
+            val ready = if (current == value) true else {
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                }
+                try { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) } catch (_: Exception) { false }
+            }
+            if (isPassword) passwordReady = ready else if (!usernameReady) usernameReady = ready
+        }
+        return LoginFillResult(usernameReady, passwordReady)
     }
 
     private data class FillResult(val changed: Int, val recognized: Int, val unfilled: Int)
