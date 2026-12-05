@@ -519,10 +519,11 @@ class BarbargAutomationService : AccessibilityService() {
             node.getBoundsInScreen(rect)
             "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
         }
+        // The user-confirmed form order is fixed: the first three visible
+        // editable inputs are first name, last name, and mobile. Additional
+        // optional inputs may follow and must be left untouched.
         if (fields.size < 3) return false
 
-        // The sender/receiver screen has three consecutive contact inputs in this
-        // fixed order: name, family name, mobile. Do not depend on fragile label text.
         val ordered = fields.take(3)
         var allVerified = true
         ordered.forEachIndexed { index, field ->
