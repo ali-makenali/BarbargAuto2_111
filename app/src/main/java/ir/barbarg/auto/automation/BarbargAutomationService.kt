@@ -124,31 +124,31 @@ class BarbargAutomationService : AccessibilityService() {
         }
 
         if (isLoginScreen(normalizedScreen)) {
-            val loginFill = fillLoginCredentials(nodes)
-            val editable = nodes.filter { it.isVisibleToUser && it.isEditable }
-            val captchaRequired = containsPhrase(normalizedScreen, "عبارت امنیتی") ||
-                containsPhrase(normalizedScreen, "کد امنیتی") ||
-                containsPhrase(normalizedScreen, "حاصل جمع") ||
-                containsPhrase(normalizedScreen, "captcha")
-            val captchaReady = !captchaRequired || editable.any { node ->
-                val label = fieldLabel(nodes, nodes.indexOf(node), node)
-                (containsPhrase(label, "captcha") || containsPhrase(label, "امنیتی") ||
-                    containsPhrase(label, "حاصل") || containsPhrase(label, "جواب")) &&
-                    !node.text?.toString().isNullOrBlank()
+            val loginFill = fillLoginCredentials(nodes, screen)
+            if (!loginFill.usernameReady) {
+                setStatus("کادر اول کد ملی راننده تکمیل نشد؛ از وارد کردن رمز در کادرهای دیگر جلوگیری شد.",
+                    "waiting_national_code", screen)
+                return
+            }
+            if (!loginFill.passwordReady) {
+                setStatus("کادر دوم رمز راننده تکمیل نشد؛ کادر کپچا با رمز پر نمی‌شود.",
+                    "waiting_driver_password", screen)
+                return
+            }
+            if (!loginFill.captchaReady) {
+                setStatus("کادر سوم کپچا شناسایی شد، اما عبارت ریاضی قابل محاسبه نبود؛ ورود انجام نشد.",
+                    "waiting_captcha", screen)
+                return
             }
             if (!prefs.getBoolean("login_clicked", false) &&
                 clickAnyText(nodes, listOf("ورود", "ورود به سامانه", "ورود کاربران"))) {
                 prefs.edit().putBoolean("login_clicked", true).putString("stage", "login_submitted").apply()
-                setStatus("دکمه ورود انتخاب شد؛ منتظر پاسخ سامانه هستم.", "login_submitted", screen)
+                setStatus("کد ملی، رمز راننده و جواب کپچا در کادرهای جداگانه وارد شد؛ دکمه ورود انتخاب شد.",
+                    "login_submitted", screen)
                 return
             }
-            val detail = when {
-                !loginFill.usernameReady -> "صفحه ورود دیده شد، اما کد ملی از فیلد قابل‌دسترسی تأیید نشد."
-                !loginFill.passwordReady -> "صفحه ورود دیده شد، اما رمز ذخیره‌شده در فیلد رمز تأیید نشد."
-                !captchaReady -> "عبارت امنیتی نمایش داده شده؛ ابتدا آن را تکمیل کنید."
-                else -> "فیلدها بررسی شدند، اما دکمه ورود در ساختار دسترس‌پذیری پیدا نشد؛ متن صفحه برای تشخیص ثبت شد."
-            }
-            setStatus(detail, "waiting_login_fields", screen)
+            setStatus("هر سه کادر تکمیل شدند، اما دکمه ورود در ساختار دسترس‌پذیری پیدا نشد.",
+                "login_button_not_found", screen)
             return
         }
 
@@ -232,7 +232,7 @@ class BarbargAutomationService : AccessibilityService() {
         }
     }
 
-    private data class LoginFillResult(val usernameReady: Boolean, val passwordReady: Boolean)
+    private data class LoginFillResult(val usernameReady: Boolean, val passwordReady: Boolean, val captchaReady: Boolean)
 
     private fun readSavedDriverPassword(): String {
         return try {
@@ -249,31 +249,68 @@ class BarbargAutomationService : AccessibilityService() {
         }
     }
 
-    private fun fillLoginCredentials(nodes: List<AccessibilityNodeInfo>): LoginFillResult {
+    private fun fillLoginCredentials(
+        nodes: List<AccessibilityNodeInfo>,
+        screen: String
+    ): LoginFillResult {
         val credentials = getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE)
         val nationalCode = credentials.getString("driver_national_code", "").orEmpty()
         val password = readSavedDriverPassword()
         val fields = nodes.filter { it.isVisibleToUser && it.isEditable }
-        if (fields.isEmpty()) return LoginFillResult(false, false)
-
-        var usernameReady = false
-        var passwordReady = false
-        for (node in fields) {
-            val isPassword = (node.inputType and 0x80) != 0 ||
-                (node.inputType and 0x1000) != 0 ||
-                false
-            val value = if (isPassword) password else nationalCode
-            if (value.isBlank()) continue
-            val current = node.text?.toString().orEmpty()
-            val ready = if (current == value) true else {
-                val args = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-                }
-                try { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) } catch (_: Exception) { false }
-            }
-            if (isPassword) passwordReady = ready else if (!usernameReady) usernameReady = ready
+        if (fields.size < 3 || nationalCode.length != 10 || password.isBlank()) {
+            return LoginFillResult(false, false, false)
         }
-        return LoginFillResult(usernameReady, passwordReady)
+
+        // Prefer semantic labels. If this WebView exposes no labels, use form order:
+        // national code (1), password (2), arithmetic captcha (3).
+        val labels = fields.map { fieldLabel(nodes, nodes.indexOf(it), it) }
+        fun isPassword(i: Int): Boolean {
+            val n=fields[i]
+            return (n.inputType and 0x80)!=0 || (n.inputType and 0x1000)!=0 ||
+                containsPhrase(labels[i],"رمز") || containsPhrase(labels[i],"password")
+        }
+        fun isCaptcha(i: Int): Boolean {
+            val l=labels[i]
+            return containsPhrase(l,"captcha") || containsPhrase(l,"کپچا") ||
+                containsPhrase(l,"امنیتی") || containsPhrase(l,"حاصل") ||
+                containsPhrase(l,"جواب") || containsPhrase(l,"عبارت")
+        }
+
+        val passwordIndex=fields.indices.firstOrNull { isPassword(it) } ?: 1
+        val captchaIndex=fields.indices.firstOrNull { it!=passwordIndex && isCaptcha(it) }
+            ?: fields.indices.lastOrNull { it!=passwordIndex }
+        if(captchaIndex==null) return LoginFillResult(false,false,false)
+        val usernameIndex=fields.indices.firstOrNull { it!=passwordIndex && it!=captchaIndex }
+            ?: return LoginFillResult(false,false,false)
+
+        fun setField(index:Int,value:String):Boolean {
+            val node=fields[index]
+            if(node.text?.toString().orEmpty()==value) return true
+            val args=Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
+            }
+            return try { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args) } catch (_:Exception) { false }
+        }
+        val usernameReady=setField(usernameIndex,nationalCode)
+        val passwordReady=setField(passwordIndex,password)
+        val answer=solveCaptcha(screen)
+        val captchaReady=answer.isNotBlank() && setField(captchaIndex,answer)
+        return LoginFillResult(usernameReady,passwordReady,captchaReady)
+    }
+
+    private fun solveCaptcha(screen:String):String {
+        val pattern=Regex("(\\d{1,3})\\s*([+＋\\-−×x*÷/])\\s*(\\d{1,3})")
+        val match=pattern.find(normalize(screen)) ?: return ""
+        val a=match.groupValues[1].toIntOrNull() ?: return ""
+        val b=match.groupValues[3].toIntOrNull() ?: return ""
+        val result=when(match.groupValues[2]) {
+            "+","＋" -> a+b
+            "-","−" -> a-b
+            "×","x","*" -> a*b
+            "÷","/" -> if(b!=0 && a%b==0) a/b else return ""
+            else -> return ""
+        }
+        return result.toString()
     }
 
     private data class FillResult(val changed: Int, val recognized: Int, val unfilled: Int)
