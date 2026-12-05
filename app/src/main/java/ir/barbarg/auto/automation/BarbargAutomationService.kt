@@ -256,46 +256,46 @@ class BarbargAutomationService : AccessibilityService() {
         val credentials = getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE)
         val nationalCode = credentials.getString("driver_national_code", "").orEmpty()
         val password = readSavedDriverPassword()
-        val fields = nodes.filter { it.isVisibleToUser && it.isEditable }
+
+        // Sort editable controls by their actual screen position, not inputType:
+        // the official login form order is national code, driver password, captcha.
+        val fields = nodes.filter { it.isVisibleToUser && it.isEditable }.sortedWith(
+            compareBy<AccessibilityNodeInfo> {
+                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+            }.thenBy {
+                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
+            }
+        )
         if (fields.size < 3 || nationalCode.length != 10 || password.isBlank()) {
             return LoginFillResult(false, false, false)
         }
 
-        // Prefer semantic labels. If this WebView exposes no labels, use form order:
-        // national code (1), password (2), arithmetic captcha (3).
-        val labels = fields.map { fieldLabel(nodes, nodes.indexOf(it), it) }
-        fun isPassword(i: Int): Boolean {
-            val n=fields[i]
-            return (n.inputType and 0x80)!=0 || (n.inputType and 0x1000)!=0 ||
-                containsPhrase(labels[i],"رمز") || containsPhrase(labels[i],"password")
-        }
-        fun isCaptcha(i: Int): Boolean {
-            val l=labels[i]
-            return containsPhrase(l,"captcha") || containsPhrase(l,"کپچا") ||
-                containsPhrase(l,"امنیتی") || containsPhrase(l,"حاصل") ||
-                containsPhrase(l,"جواب") || containsPhrase(l,"عبارت")
-        }
+        val nationalCodeField = fields[0]
+        val passwordField = fields[1]
+        val captchaField = fields[2]
 
-        val passwordIndex=fields.indices.firstOrNull { isPassword(it) } ?: 1
-        val captchaIndex=fields.indices.firstOrNull { it!=passwordIndex && isCaptcha(it) }
-            ?: fields.indices.lastOrNull { it!=passwordIndex }
-        if(captchaIndex==null) return LoginFillResult(false,false,false)
-        val usernameIndex=fields.indices.firstOrNull { it!=passwordIndex && it!=captchaIndex }
-            ?: return LoginFillResult(false,false,false)
-
-        fun setField(index:Int,value:String):Boolean {
-            val node=fields[index]
-            if(node.text?.toString().orEmpty()==value) return true
-            val args=Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
+        fun setField(node: AccessibilityNodeInfo, value: String): Boolean {
+            if (node.text?.toString()?.trim() == value) return true
+            val args = Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    value
+                )
             }
-            return try { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args) } catch (_:Exception) { false }
+            return try {
+                node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            } catch (_: Exception) {
+                false
+            }
         }
-        val usernameReady=setField(usernameIndex,nationalCode)
-        val passwordReady=setField(passwordIndex,password)
-        val answer=solveCaptcha(screen)
-        val captchaReady=answer.isNotBlank() && setField(captchaIndex,answer)
-        return LoginFillResult(usernameReady,passwordReady,captchaReady)
+
+        // Deliberately never infer username/password roles from inputType:
+        // some versions of the official app expose misleading inputType flags.
+        val usernameReady = setField(nationalCodeField, nationalCode)
+        val passwordReady = setField(passwordField, password)
+        val captchaAnswer = solveCaptcha(screen)
+        val captchaReady = captchaAnswer.isNotBlank() && setField(captchaField, captchaAnswer)
+        return LoginFillResult(usernameReady, passwordReady, captchaReady)
     }
 
     private fun solveCaptcha(screen:String):String {
