@@ -39,7 +39,7 @@ footer button{font-size:13px;padding:10px}
 </header>
 
 <main>
-<div id="vehicleDataCache" hidden><input type="hidden" id="v_plate"><input type="hidden" id="v_plaque_type"><input type="hidden" id="v_owner_national"><input type="hidden" id="v_capacity"><input type="hidden" id="v_type"><input type="hidden" id="v_ins"><input type="hidden" id="v_active"></div>
+<div id="vehicleDataCache" hidden><input type="hidden" id="v_capacity"><input type="hidden" id="v_type"><input type="hidden" id="v_ins"><input type="hidden" id="v_active"></div>
 <div class="tabs">
 <button class="tab active" data-s="home">🏠 خانه</button>
 <button class="tab" data-s="driver">👤 راننده</button>
@@ -58,7 +58,7 @@ footer button{font-size:13px;padding:10px}
 <div class="card"><h2>⚠️ نکته مهم</h2><div class="status note">این ابزار فقط برای مدیریت و آماده‌سازی اطلاعات مربوط به <b>حمل واقعی</b> طراحی شده است. صدور یا ثبت نهایی باید توسط شما و از مسیر مجاز سامانه انجام شود.</div></div>
 </section>
 
-<div id="vehicleDataStore" hidden><input id="v_plate"><select id="v_plaque_type"></select><input id="v_owner_national"><input id="v_capacity"><select id="v_type"></select><select id="v_ins"></select><select id="v_active"></select><div id="vmsg"></div><div id="vehicleList"></div></div>
+<div id="vehicleDataStore" hidden><input id="v_capacity"><select id="v_type"></select><select id="v_ins"></select><select id="v_active"></select><div id="vmsg"></div><div id="vehicleList"></div></div>
 
 <section id="driver" class="section"><div class="card"><h2>👤 مشخصات راننده</h2>
 <label>نام و نام خانوادگی</label><input id="d_name">
@@ -107,7 +107,7 @@ footer button{font-size:13px;padding:10px}
 <script>
 const $=id=>document.getElementById(id);
 const fields={
-vehicle:['v_plate','v_plaque_type','v_owner_national','v_capacity','v_type','v_ins','v_active'],
+vehicle:['v_capacity','v_type','v_ins','v_active'],
 driver:['d_name','d_national','d_phone','d_job','d_rank'],
 cargo:['c_name','c_pack','c_weight','c_count','c_value','c_note','api_good_id','api_good_type','api_packing_id','api_insurance'],
 route:['bol_nature','s_type','s_name','s_family','s_national','s_phone','s_address','r_type','r_name','r_family','r_national','r_phone','r_address','rt_origin','rt_dest','rt_date','rt_time','rt_fare','rt_pre','rt_post']
@@ -124,7 +124,7 @@ function load(){
  refreshCounts(); check();
 }
 function recordKey(k,o){
- if(k==='vehicle')return String(o.v_plate||'').replace(/\\s+/g,'').toUpperCase();
+ if(k==='vehicle')return [o.v_capacity,o.v_type].filter(Boolean).join('_').trim();
  if(k==='driver')return String(o.d_national||'').trim();
  return 'current';
 }
@@ -143,7 +143,7 @@ function refreshCounts(){
      const button=document.createElement('button');
      button.className='secondary';
      button.style.display='block';button.style.width='100%';button.style.margin='6px 0';
-     button.textContent=k==='vehicle'?(data.v_plate||row.key):(data.d_name||'راننده')+' — '+(data.d_national||row.key);
+     button.textContent=k==='vehicle'?('خودرو — '+(data.v_capacity||'')+' | '+(data.v_type||'')):(data.d_name||'راننده')+' — '+(data.d_national||row.key);
      button.onclick=()=>{
       fields[k].forEach(id=>{if($(id))$(id).value=data[id]||''});
       check();
@@ -157,7 +157,7 @@ function refreshCounts(){
 function save(k,msg){
  const o={};fields[k].forEach(id=>o[id]=$(id).value.trim());
  const key=recordKey(k,o);
- if((k==='vehicle'||k==='driver')&&!key){$(msg).innerHTML='<div class="status bad">برای ذخیره، پلاک یا کد ملی را وارد کنید.</div>';return;}
+ if((k==='vehicle'||k==='driver')&&!key){$(msg).innerHTML='<div class="status bad">برای ذخیره، ظرفیت و نوع بارگیر یا کد ملی را وارد کنید.</div>';return;}
  let ok=true;
  if(window.BarbargNative){ok=window.BarbargNative.saveLocalRecord(k,key||'current',JSON.stringify(o));}
  else localStorage.setItem('barbot_'+k,JSON.stringify(o));
@@ -194,7 +194,7 @@ function get(k){const o={};fields[k].forEach(id=>o[id]=$(id).value.trim());retur
 function check(){
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route');
  const tests=[
- ['خودرو: پلاک',!!v.v_plate],['خودرو: ظرفیت',!!v.v_capacity],['خودرو: نوع بارگیر',!!v.v_type],
+ ['خودرو: ظرفیت',!!v.v_capacity],['خودرو: نوع بارگیر',!!v.v_type],
  ['راننده: نام',!!d.d_name],['راننده: کد ملی',!!d.d_national],['راننده: همراه',!!d.d_phone],
  ['بار: نام کالا',!!c.c_name],['بار: نوع بسته‌بندی',!!c.c_pack],['بار: وزن/حجم',!!c.c_weight],
  ['مسیر: فرستنده',!!sName(r)],['مسیر: گیرنده',!!rName(r)],['مسیر: مبدأ',!!r.rt_origin],['مسیر: مقصد',!!r.rt_dest],['تاریخ شروع حمل',!!r.rt_date]
@@ -209,7 +209,7 @@ function openConfirm(){
  if(!check()){alert('بعضی اطلاعات ضروری ناقص است. موارد قرمز را تکمیل کنید.');return}
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route');
  $('summary').innerHTML=`
- <div class="item"><b>🚚 خودرو:</b> ${esc(v.v_plate)} | ${esc(v.v_capacity)} | ${esc(v.v_type)}</div>
+ <div class="item"><b>🚚 مشخصات خودرو:</b> ${esc(v.v_capacity)} | ${esc(v.v_type)}</div>
  <div class="item"><b>👤 راننده:</b> ${esc(d.d_name)} | کد ملی: ${esc(d.d_national)}</div>
  <div class="item"><b>📦 بار:</b> ${esc(c.c_name)} | ${esc(c.c_pack)} | ${esc(c.c_weight)}</div>
  <div class="item"><b>📍 مسیر:</b> ${esc(r.rt_origin)} ← ${esc(r.rt_dest)}</div>
@@ -243,7 +243,7 @@ function connectUtcms(){if(!window.BarbargNative){apiStatus(false,'پل ارتب
 function refreshBaseInfo(){if(!window.BarbargNative){apiStatus(false,'پل ارتباطی بومی فعال نیست');return;}$('baseInfoStatus').textContent='در حال دریافت فهرست‌های رسمی…';['goodTypes','loadingTypes','packingTypes','goods','provinceCities'].forEach(k=>window.BarbargNative.loadBaseInfo(k));}
 function renderHistory(){if(!window.BarbargNative)return;try{const rows=JSON.parse(window.BarbargNative.getBolHistory()||'[]'),host=$('dashboardHistory');if(!host)return;const latest=rows.find(x=>x.status==='ISSUED');if(latest){$('dashboardTrace').textContent=latest.traceCode;$('traceCode').textContent='کد رهگیری: '+latest.traceCode;}host.innerHTML='<div class="status ok">صدور موفق: '+rows.filter(x=>x.status==='ISSUED').length+'</div><div class="status bad">درخواست ناموفق: '+rows.filter(x=>x.status==='FAILED').length+'</div>';rows.slice(0,10).forEach(x=>{const el=document.createElement('div');el.className='item';el.textContent=(x.status==='ISSUED'?'موفق':'ناموفق')+' | '+(x.traceCode.startsWith('FAILED-')?'بدون کد رهگیری':x.traceCode)+' | '+new Date(x.createdAt).toLocaleString('fa-IR');host.appendChild(el);});}catch(e){}}
 window.onNativeResult=function(raw){try{const r=typeof raw==='string'?JSON.parse(raw):raw;apiStatus(r.success,r.message,r.traceCode);renderHistory();if(r.success&&r.message.indexOf('شروع حمل')>=0){if(window.bolTrackTimer)clearInterval(window.bolTrackTimer);window.bolTrackTimer=setInterval(()=>{if(window.BarbargNative)window.BarbargNative.sendTrack()},60000);}if(r.success&&r.message.indexOf('پایان حمل')>=0&&window.bolTrackTimer){clearInterval(window.bolTrackTimer);window.bolTrackTimer=null;}}catch(e){apiStatus(false,'پاسخ برنامه قابل خواندن نیست');}};
-function issueRealBol(){const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route'),num=x=>Number(String(x||'').replace(/,/g,'').trim());const req=[['پلاک',v.v_plate],['نوع پلاک',v.v_plaque_type],['شناسه مالک خودرو',v.v_owner_national],['کد ملی راننده',d.d_national],['موبایل راننده',d.d_phone],['فرستنده',r.s_name],['گیرنده',r.r_name],['مبدأ',r.rt_origin],['مقصد',r.rt_dest],['کالا',c.api_good_id],['گروه کالا',c.api_good_type],['بسته‌بندی',c.api_packing_id],['وزن کیلوگرم',c.c_weight],['مقدار/تعداد',c.c_count],['کرایه',r.rt_fare],['شهر بارگیری',$('api_origin_city').value],['شهر تخلیه',$('api_dest_city').value]];if(!window.BarbargNative){apiStatus(false,'پل ارتباطی بومی فعال نیست');return;}const refLabels=['کالا','گروه کالا','بسته‌بندی','شهر بارگیری','شهر تخلیه'];const missing=req.filter(x=>!refLabels.includes(x[0])&&!String(x[1]||'').trim()).map(x=>x[0]);if(missing.length){apiStatus(false,'اطلاعات ضروری ناقص است: '+missing.join('، '));return;}const missingRefs=req.filter(x=>refLabels.includes(x[0])&&!String(x[1]||'').trim()).map(x=>x[0]);if(missingRefs.length){if(!d.d_national||!d.d_phone){apiStatus(false,'برای دریافت خودکار اطلاعات مرجع، کد ملی و شماره همراه ثبت‌شده راننده را تکمیل کنید.');return;}apiStatus(true,'در حال بازکردن صفحه ورود رسمی باربرگ…');window.BarbargNative.connectService(d.d_national,d.d_phone);return;}const weight=num(c.c_weight),qty=num(c.c_count),fare=num(r.rt_fare);if(weight<=0||qty<=0||fare<0){apiStatus(false,'مقادیر عددی سریال، وزن، مقدار و کرایه معتبر نیستند');return;}const bol={PlaqueID:v.v_plate,PlaqueType:v.v_plaque_type,DriverNationalCode:d.d_national,OwnerNationalID:v.v_owner_national,SenderType:num(r.s_type||1),SenderName:r.s_name,SenderLastName:r.s_family||'',SenderNationalID:r.s_national||'',SenderMobile:r.s_phone||'',SenderAddress:r.s_address||r.rt_origin,SenderCityCode:$('api_origin_city').value,RecieverType:num(r.r_type||1),RecieverName:r.r_name,RecieverLastName:r.r_family||'',RecieverNationalID:r.r_national||'',RecieverMobile:r.r_phone||'',RecieverAddress:r.r_address||r.rt_dest,RecieverCityCode:$('api_dest_city').value,Freightage:fare,PreFreightage:num(r.rt_pre),FreightageTax:0,CompanyCommission:0,ITServiceCost:0,InfoServiceCost:0,IssuerNaCode:d.d_national,IssuerMobile:d.d_phone,IssueDate:new Date().toISOString(),LoadingPlaceCityCode:$('api_origin_city').value,LoadingPlaceAddress:r.rt_origin,OffLoadingPlaceCityCode:$('api_dest_city').value,OffLoadingPlaceAddress:r.rt_dest,Goods:{BOLGoodCnt:[{GoodID:num(c.api_good_id),WeightKg:weight,Value:qty,PackingTypeID:num(c.api_packing_id),GoodtypeID:num(c.api_good_type),Description:c.c_note||''}]},TotalAmountPayment:fare+num(c.api_insurance),InsuranceCosts:num(c.api_insurance),DriverMobile:d.d_phone,DriverName:d.d_name,VehiclePlate:v.v_plate,GoodName:c.c_name,GoodTypeName:$('api_good_type').selectedOptions[0]?.textContent||'',PackingTypeName:$('api_packing_id').selectedOptions[0]?.textContent||'',CargoValue:num(c.c_value),TransportDate:r.rt_date,TransportTime:r.rt_time,LoadingCityName:$('api_origin_city').selectedOptions[0]?.textContent||'',OffLoadingCityName:$('api_dest_city').selectedOptions[0]?.textContent||'',SenderTypeName:r.s_type==='1'?'حقیقی':'حقوقی',RecieverTypeName:r.r_type==='1'?'حقیقی':'حقوقی'};bol.Goods.BOLGoodCnt[0].GoodName=c.c_name;bol.Goods.BOLGoodCnt[0].CargoValue=num(c.c_value);apiStatus(true,'اطلاعات آماده شد؛ در حال آغاز تکمیل خودکار در اپ رسمی باربرگ…');window.BarbargNative.issueBol(JSON.stringify(bol));}
+function issueRealBol(){const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route'),num=x=>Number(String(x||'').replace(/,/g,'').trim());const req=[['کد ملی راننده',d.d_national],['موبایل راننده',d.d_phone],['فرستنده',r.s_name],['گیرنده',r.r_name],['مبدأ',r.rt_origin],['مقصد',r.rt_dest],['کالا',c.api_good_id],['گروه کالا',c.api_good_type],['بسته‌بندی',c.api_packing_id],['وزن کیلوگرم',c.c_weight],['مقدار/تعداد',c.c_count],['کرایه',r.rt_fare],['شهر بارگیری',$('api_origin_city').value],['شهر تخلیه',$('api_dest_city').value]];if(!window.BarbargNative){apiStatus(false,'پل ارتباطی بومی فعال نیست');return;}const refLabels=['کالا','گروه کالا','بسته‌بندی','شهر بارگیری','شهر تخلیه'];const missing=req.filter(x=>!refLabels.includes(x[0])&&!String(x[1]||'').trim()).map(x=>x[0]);if(missing.length){apiStatus(false,'اطلاعات ضروری ناقص است: '+missing.join('، '));return;}const missingRefs=req.filter(x=>refLabels.includes(x[0])&&!String(x[1]||'').trim()).map(x=>x[0]);if(missingRefs.length){if(!d.d_national||!d.d_phone){apiStatus(false,'برای دریافت خودکار اطلاعات مرجع، کد ملی و شماره همراه ثبت‌شده راننده را تکمیل کنید.');return;}apiStatus(true,'در حال بازکردن صفحه ورود رسمی باربرگ…');window.BarbargNative.connectService(d.d_national,d.d_phone);return;}const weight=num(c.c_weight),qty=num(c.c_count),fare=num(r.rt_fare);if(weight<=0||qty<=0||fare<0){apiStatus(false,'مقادیر عددی سریال، وزن، مقدار و کرایه معتبر نیستند');return;}const bol={DriverNationalCode:d.d_national,SenderType:num(r.s_type||1),SenderName:r.s_name,SenderLastName:r.s_family||'',SenderNationalID:r.s_national||'',SenderMobile:r.s_phone||'',SenderAddress:r.s_address||r.rt_origin,SenderCityCode:$('api_origin_city').value,RecieverType:num(r.r_type||1),RecieverName:r.r_name,RecieverLastName:r.r_family||'',RecieverNationalID:r.r_national||'',RecieverMobile:r.r_phone||'',RecieverAddress:r.r_address||r.rt_dest,RecieverCityCode:$('api_dest_city').value,Freightage:fare,PreFreightage:num(r.rt_pre),FreightageTax:0,CompanyCommission:0,ITServiceCost:0,InfoServiceCost:0,IssuerNaCode:d.d_national,IssuerMobile:d.d_phone,IssueDate:new Date().toISOString(),LoadingPlaceCityCode:$('api_origin_city').value,LoadingPlaceAddress:r.rt_origin,OffLoadingPlaceCityCode:$('api_dest_city').value,OffLoadingPlaceAddress:r.rt_dest,Goods:{BOLGoodCnt:[{GoodID:num(c.api_good_id),WeightKg:weight,Value:qty,PackingTypeID:num(c.api_packing_id),GoodtypeID:num(c.api_good_type),Description:c.c_note||''}]},TotalAmountPayment:fare+num(c.api_insurance),InsuranceCosts:num(c.api_insurance),DriverMobile:d.d_phone,DriverName:d.d_name,GoodName:c.c_name,GoodTypeName:$('api_good_type').selectedOptions[0]?.textContent||'',PackingTypeName:$('api_packing_id').selectedOptions[0]?.textContent||'',CargoValue:num(c.c_value),TransportDate:r.rt_date,TransportTime:r.rt_time,LoadingCityName:$('api_origin_city').selectedOptions[0]?.textContent||'',OffLoadingCityName:$('api_dest_city').selectedOptions[0]?.textContent||'',SenderTypeName:r.s_type==='1'?'حقیقی':'حقوقی',RecieverTypeName:r.r_type==='1'?'حقیقی':'حقوقی'};bol.Goods.BOLGoodCnt[0].GoodName=c.c_name;bol.Goods.BOLGoodCnt[0].CargoValue=num(c.c_value);apiStatus(true,'اطلاعات آماده شد؛ در حال آغاز تکمیل خودکار در اپ رسمی باربرگ…');window.BarbargNative.issueBol(JSON.stringify(bol));}
 function startRealTransport(){if(window.BarbargNative)window.BarbargNative.startTransport();else apiStatus(false,'اتصال بومی فعال نیست')}
 function trackRealTransport(){if(window.BarbargNative)window.BarbargNative.sendTrack();else apiStatus(false,'اتصال بومی فعال نیست')}
 function endRealTransport(){const no=Number(($('end_receipt_no').value||'').trim());if(!Number.isInteger(no)||no<=0){apiStatus(false,'شماره رسید معتبر نیست');return}if(window.BarbargNative)window.BarbargNative.endTransport(no,Math.floor(Date.now()/1000));else apiStatus(false,'اتصال بومی فعال نیست')}
