@@ -1,0 +1,483 @@
+package ir.barbarg.auto.automation
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import org.json.JSONObject
+
+/**
+ * UI automation for the user's installed official Barname app.
+ * It only acts inside com.baarnameshahri and deliberately stops at final issuance confirmation.
+ */
+class BarbargAutomationService : AccessibilityService() {
+
+    companion object {
+        private const val TARGET_PACKAGE = "com.baarnameshahri"
+        private const val PREFS = "barbarg_automation"
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastScheduledAt = 0L
+    private var lastStatus = ""
+    private val clickedActions = mutableSetOf<String>()
+
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        serviceInfo = serviceInfo.apply {
+            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_SCROLLED
+            feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+            notificationTimeout = 350
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        prefs.edit().putBoolean("service_connected", true)
+            .putString("service_status", "سرویس تکمیل خودکار فعال است.").apply()
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        prefs.edit().putBoolean("service_connected", false).apply()
+        return super.onUnbind(intent)
+    }
+
+    override fun onInterrupt() {
+        prefs.edit().putString("service_status", "سرویس تکمیل خودکار موقتاً متوقف شد.").apply()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || event.packageName?.toString() != TARGET_PACKAGE) return
+        if (!prefs.getBoolean("automation_requested", false)) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastScheduledAt < 450L) return
+        lastScheduledAt = now
+        handler.postDelayed({ processCurrentScreen() }, 300L)
+    }
+
+    private fun processCurrentScreen() {
+        if (!prefs.getBoolean("automation_requested", false)) return
+        val root = rootInActiveWindow ?: run {
+            setStatus("صفحه اپ رسمی هنوز آماده خواندن نیست؛ منتظر صفحه بعدی هستم.", "waiting_screen", "")
+            return
+        }
+        if (root.packageName?.toString() != TARGET_PACKAGE) return
+
+        val nodes = ArrayList<AccessibilityNodeInfo>()
+        collectNodes(root, nodes, 0)
+        val texts = nodes.mapNotNull { nodeText(it).takeIf(String::isNotBlank) }
+        val screen = texts.joinToString(" | ").take(1800)
+        val normalizedScreen = normalize(screen)
+        val payload = try {
+            JSONObject(prefs.getString("payload", "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+
+        if (isFinalReview(normalizedScreen)) {
+            prefs.edit().putBoolean("automation_requested", false)
+                .putString("stage", "awaiting_manual_confirmation").apply()
+            setStatus(
+                "اطلاعات واردشده آماده بازبینی است. برای جلوگیری از ثبت ناخواسته، تأیید و صدور نهایی را خودتان در اپ رسمی انجام دهید.",
+                "awaiting_manual_confirmation",
+                screen
+            )
+            return
+        }
+
+        if (isLoginScreen(normalizedScreen)) {
+            setStatus("اپ رسمی باز است؛ ورود راننده را در خود اپ انجام دهید. بعد از ورود، انتخاب «بارنامه حقیقی شهری» به‌صورت خودکار انجام می‌شود.", "waiting_login", screen)
+            return
+        }
+
+        if (!prefs.getBoolean("target_clicked", false) &&
+            containsPhrase(normalizedScreen, "بارنامه حقیقی شهری")) {
+            if (clickText(nodes, "بارنامه حقیقی شهری")) {
+                prefs.edit().putBoolean("target_clicked", true).putString("stage", "opening_real_bol").apply()
+                setStatus("دکمه «بارنامه حقیقی شهری» انتخاب شد؛ در حال بررسی فرم بعدی.", "opening_real_bol", screen)
+                return
+            }
+        }
+
+        val driverName = payload.optString("DriverName")
+        val driverCode = payload.optString("DriverNationalCode")
+        val plate = payload.optString("PlaqueID")
+
+        if (containsPhrase(normalizedScreen, "خودرو") || containsPhrase(normalizedScreen, "پلاک")) {
+            if (!prefs.getBoolean("vehicle_selected", false) &&
+                (tryClickValue(nodes, plate) || tryClickValue(nodes, payload.optString("VehiclePlate")))) {
+                prefs.edit().putBoolean("vehicle_selected", true).apply()
+                setStatus("خودرو و پلاک انتخاب شد.", "vehicle_selected", screen)
+                return
+            }
+        }
+
+        if (containsPhrase(normalizedScreen, "راننده")) {
+            if (!prefs.getBoolean("driver_selected", false) &&
+                (tryClickValue(nodes, driverName) || tryClickValue(nodes, driverCode))) {
+                prefs.edit().putBoolean("driver_selected", true).apply()
+                setStatus("راننده انتخاب شد؛ مرحله بعد «ثبت کالای جدید» است.", "driver_selected", screen)
+                return
+            }
+            if (!prefs.getBoolean("driver_selected", false) &&
+                (containsPhrase(normalizedScreen, driverName) || containsPhrase(normalizedScreen, driverCode)) &&
+                driverName.isNotBlank()) {
+                prefs.edit().putBoolean("driver_selected", true).apply()
+            }
+        }
+
+        if (!prefs.getBoolean("new_cargo_clicked", false) &&
+            containsPhrase(normalizedScreen, "ثبت کالای جدید") &&
+            prefs.getBoolean("driver_selected", false)) {
+            if (clickText(nodes, "ثبت کالای جدید")) {
+                prefs.edit().putBoolean("new_cargo_clicked", true).putString("stage", "new_cargo").apply()
+                setStatus("«ثبت کالای جدید» انتخاب شد؛ در حال تکمیل مشخصات و فهرست کالا.", "new_cargo", screen)
+                return
+            }
+        }
+
+        // If the driver was already selected before automation reached this page, infer that state.
+        if (!prefs.getBoolean("driver_selected", false) &&
+            driverName.isNotBlank() && containsPhrase(normalizedScreen, driverName) &&
+            (containsPhrase(normalizedScreen, "راننده") || containsPhrase(normalizedScreen, "کالا"))) {
+            prefs.edit().putBoolean("driver_selected", true).apply()
+        }
+
+        val optionAction = selectVisibleOptions(nodes, screen, payload)
+        if (optionAction.isNotBlank()) {
+            setStatus(optionAction, "selecting_lists", screen)
+            return
+        }
+
+        val fillResult = fillVisibleFields(nodes, screen, payload)
+        if (fillResult.changed > 0) {
+            setStatus("تعداد " + fillResult.changed + " فیلد در این صفحه تکمیل شد؛ در حال ادامه مراحل.", "filling_form", screen)
+        }
+
+        if (fillResult.recognized > 0 && fillResult.unfilled == 0) {
+            val nextLabel = findNextAction(nodes, normalizedScreen)
+            if (nextLabel.isNotBlank() && clickText(nodes, nextLabel)) {
+                setStatus("اطلاعات این مرحله تکمیل شد؛ مرحله بعد باز می‌شود.", "next_step", screen)
+                return
+            }
+        }
+
+        if (fillResult.changed == 0 && fillResult.recognized == 0) {
+            setStatus("صفحه اپ رسمی شناسایی شد؛ برای تطبیق دقیق‌تر، متن قابل‌مشاهده این صفحه ثبت شد. هیچ دکمه نامطمئنی انتخاب نشد.", "unmatched_screen", screen)
+        }
+    }
+
+    private data class FillResult(val changed: Int, val recognized: Int, val unfilled: Int)
+
+    private fun fillVisibleFields(
+        nodes: List<AccessibilityNodeInfo>,
+        screen: String,
+        payload: JSONObject
+    ): FillResult {
+        var changed = 0
+        var recognized = 0
+        var unfilled = 0
+
+        nodes.forEachIndexed { index, node ->
+            if (!node.isVisibleToUser || !node.isEditable) return@forEachIndexed
+            val label = fieldLabel(nodes, index, node)
+            val value = valueForLabel(label, screen, payload)
+            if (value.isBlank()) return@forEachIndexed
+
+            recognized++
+            val current = node.text?.toString()?.trim().orEmpty()
+            if (normalize(current) == normalize(value)) return@forEachIndexed
+
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }
+            val success = try {
+                node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            } catch (_: Exception) {
+                false
+            }
+            if (success) changed++ else unfilled++
+        }
+        return FillResult(changed, recognized, unfilled)
+    }
+
+    private fun fieldLabel(
+        nodes: List<AccessibilityNodeInfo>,
+        index: Int,
+        input: AccessibilityNodeInfo
+    ): String {
+        val pieces = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            input.hintText?.toString()?.let(pieces::add)
+        }
+        input.contentDescription?.toString()?.let(pieces::add)
+        if (pieces.isEmpty()) {
+            for (i in index - 1 downTo maxOf(0, index - 5)) {
+                val previous = nodes[i]
+                if (previous.isEditable) continue
+                val candidate = nodeText(previous)
+                if (candidate.isNotBlank() && candidate.length <= 70) {
+                    pieces.add(candidate)
+                    break
+                }
+            }
+        }
+        return normalize(pieces.joinToString(" "))
+    }
+
+    private fun valueForLabel(label: String, screen: String, payload: JSONObject): String {
+        val s = normalize(screen)
+        val l = normalize(label)
+        val sender = containsPhrase(s, "فرستنده")
+        val receiver = containsPhrase(s, "گیرنده")
+        val driver = containsPhrase(s, "راننده")
+        val cargo = containsPhrase(s, "کالا") || containsPhrase(s, "ثبت کالای جدید")
+        val route = containsPhrase(s, "مبدا") || containsPhrase(s, "مقصد") ||
+            containsPhrase(s, "بارگیری") || containsPhrase(s, "تخلیه") || containsPhrase(s, "کرایه")
+
+        if (l.contains("نام خانوادگی") || l.contains("نام‌خانوادگی")) {
+            if (sender) return payload.optString("SenderLastName")
+            if (receiver) return payload.optString("RecieverLastName")
+        }
+        if (l.contains("کد ملی") || l.contains("کدملی") || l.contains("شناسه ملی")) {
+            if (sender) return payload.optString("SenderNationalID")
+            if (receiver) return payload.optString("RecieverNationalID")
+            if (driver) return payload.optString("DriverNationalCode")
+        }
+        if (l.contains("موبایل") || l.contains("همراه") || l.contains("تلفن")) {
+            if (sender) return payload.optString("SenderMobile")
+            if (receiver) return payload.optString("RecieverMobile")
+            if (driver) return payload.optString("DriverMobile")
+        }
+        if (l.contains("نشانی") || l.contains("آدرس")) {
+            if (sender) return payload.optString("SenderAddress")
+            if (receiver) return payload.optString("RecieverAddress")
+        }
+
+        if (l.contains("پلاک")) return payload.optString("PlaqueID")
+        if (l.contains("نام راننده")) return payload.optString("DriverName")
+
+        if (l.contains("نام کالا") || l == "کالا") return payload.optString("GoodName")
+        if (l.contains("نوع کالا") || l.contains("گروه کالا") || l.contains("گروه")) return payload.optString("GoodTypeName")
+        if (l.contains("بسته")) return payload.optString("PackingTypeName")
+        if (l.contains("وزن")) return goodsValue(payload, "WeightKg")
+        if (l.contains("ارزش")) return payload.optString("CargoValue")
+        if (l.contains("تعداد") || l.contains("مقدار")) return goodsValue(payload, "Value")
+        if (l.contains("توضیحات") || l.contains("شرح کالا")) return goodsValue(payload, "Description")
+
+        if (l.contains("پیش کرایه") || l.contains("پیش‌کرایه")) return payload.optString("PreFreightage")
+        if (l.contains("کرایه")) return payload.optString("Freightage")
+        if (l.contains("تاریخ")) return payload.optString("TransportDate", payload.optString("IssueDate"))
+        if (l.contains("ساعت") || l.contains("زمان")) return payload.optString("TransportTime")
+        if (l.contains("مبدا") || l.contains("بارگیری") || l.contains("محل بار")) return payload.optString("LoadingPlaceAddress")
+        if (l.contains("مقصد") || l.contains("تخلیه") || l.contains("محل تخلیه")) return payload.optString("OffLoadingPlaceAddress")
+
+        if (l == "نام" || l.contains("نام و نام خانوادگی")) {
+            if (sender) return payload.optString("SenderName")
+            if (receiver) return payload.optString("RecieverName")
+            if (driver) return payload.optString("DriverName")
+        }
+        if (l.contains("نام فرستنده")) return payload.optString("SenderName")
+        if (l.contains("نام گیرنده")) return payload.optString("RecieverName")
+
+        if (route && l.contains("شهر")) {
+            if (l.contains("مبدا") || l.contains("بارگیری")) return payload.optString("LoadingCityName")
+            if (l.contains("مقصد") || l.contains("تخلیه")) return payload.optString("OffLoadingCityName")
+        }
+        return ""
+    }
+
+    private fun goodsValue(payload: JSONObject, key: String): String {
+        val goods = payload.optJSONObject("Goods")?.optJSONArray("BOLGoodCnt")
+            ?.optJSONObject(0)
+        return goods?.optString(key).orEmpty()
+    }
+
+    private fun selectVisibleOptions(
+        nodes: List<AccessibilityNodeInfo>,
+        screen: String,
+        payload: JSONObject
+    ): String {
+        val normalizedScreen = normalize(screen)
+        val choices = listOf(
+            payload.optString("GoodName"),
+            payload.optString("GoodTypeName"),
+            payload.optString("PackingTypeName"),
+            payload.optString("LoadingCityName"),
+            payload.optString("OffLoadingCityName"),
+            payload.optString("SenderTypeName"),
+            payload.optString("RecieverTypeName")
+        ).filter(String::isNotBlank)
+
+        for (choice in choices) {
+            if (tryClickValue(nodes, choice)) {
+                return "گزینه «" + choice + "» از فهرست انتخاب شد."
+            }
+        }
+
+        val dropdownLabels = listOf(
+            "نوع کالا" to payload.optString("GoodTypeName"),
+            "گروه کالا" to payload.optString("GoodTypeName"),
+            "بسته بندی" to payload.optString("PackingTypeName"),
+            "نوع فرستنده" to payload.optString("SenderTypeName"),
+            "نوع گیرنده" to payload.optString("RecieverTypeName"),
+            "شهر بارگیری" to payload.optString("LoadingCityName"),
+            "شهر تخلیه" to payload.optString("OffLoadingCityName")
+        )
+
+        for ((label, value) in dropdownLabels) {
+            if (value.isBlank() || containsPhrase(normalizedScreen, value)) continue
+            val spinner = nodes.firstOrNull { node ->
+                node.isVisibleToUser &&
+                    (node.className?.toString()?.contains("Spinner", true) == true ||
+                        (node.isClickable && normalize(nodeText(node)).contains(normalize(label))))
+            }
+            if (spinner != null && performClick(spinner)) {
+                return "فهرست «" + label + "» باز شد تا گزینه درست انتخاب شود."
+            }
+        }
+        return ""
+    }
+
+    private fun findNextAction(nodes: List<AccessibilityNodeInfo>, screen: String): String {
+        val normalized = normalize(screen)
+        if (containsPhrase(normalized, "تایید نهایی") ||
+            containsPhrase(normalized, "ثبت نهایی") ||
+            containsPhrase(normalized, "صدور باربرگ")) return ""
+
+        val candidates = if (containsPhrase(normalized, "کالا")) {
+            listOf("ذخیره کالا", "ثبت کالا", "ذخیره", "ادامه", "مرحله بعد", "بعدی")
+        } else {
+            listOf("مرحله بعد", "ادامه", "بعدی", "ذخیره اطلاعات", "ذخیره")
+        }
+        for (candidate in candidates) {
+            if (nodes.any { normalize(nodeText(it)) == normalize(candidate) && it.isVisibleToUser }) {
+                return candidate
+            }
+        }
+        return ""
+    }
+
+    private fun isFinalReview(screen: String): Boolean {
+        return containsPhrase(screen, "تایید نهایی") ||
+            containsPhrase(screen, "تأیید نهایی") ||
+            containsPhrase(screen, "ثبت نهایی باربرگ") ||
+            containsPhrase(screen, "خلاصه باربرگ") ||
+            containsPhrase(screen, "بازبینی باربرگ")
+    }
+
+    private fun isLoginScreen(screen: String): Boolean {
+        val hasPassword = containsPhrase(screen, "رمز عبور") || containsPhrase(screen, "کلمه عبور")
+        val hasLogin = containsPhrase(screen, "ورود") || containsPhrase(screen, "کد ملی")
+        return hasPassword && hasLogin && !containsPhrase(screen, "بارنامه حقیقی شهری")
+    }
+
+    private fun clickText(nodes: List<AccessibilityNodeInfo>, phrase: String): Boolean {
+        val expected = normalize(phrase)
+        val node = nodes.firstOrNull {
+            it.isVisibleToUser && normalize(nodeText(it)).contains(expected)
+        } ?: return false
+        return performClick(node)
+    }
+
+    private fun tryClickValue(nodes: List<AccessibilityNodeInfo>, value: String): Boolean {
+        val expected = normalize(value).filterNot(Char::isWhitespace)
+        if (expected.isBlank()) return false
+        val node = nodes.firstOrNull { candidate ->
+            if (!candidate.isVisibleToUser) return@firstOrNull false
+            val text = normalize(nodeText(candidate)).filterNot(Char::isWhitespace)
+            text == expected || (expected.length >= 5 && text.contains(expected))
+        } ?: return false
+        return performClick(node)
+    }
+
+    private fun tryClickExactValue(nodes: List<AccessibilityNodeInfo>, value: String): Boolean {
+        val expected = normalize(value).filterNot(Char::isWhitespace)
+        if (expected.isBlank()) return false
+        val node = nodes.firstOrNull { candidate ->
+            candidate.isVisibleToUser &&
+                normalize(nodeText(candidate)).filterNot(Char::isWhitespace) == expected
+        } ?: return false
+        return performClick(node)
+    }
+
+    private fun performClick(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth < 5) {
+            if (current.isClickable && current.isEnabled) {
+                return try {
+                    current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            current = current.parent
+            depth++
+        }
+        return false
+    }
+
+    private fun collectNodes(
+        node: AccessibilityNodeInfo,
+        output: MutableList<AccessibilityNodeInfo>,
+        depth: Int
+    ) {
+        if (depth > 24 || output.size > 1200) return
+        if (node.isVisibleToUser) output.add(node)
+        for (index in 0 until node.childCount) {
+            val child = try { node.getChild(index) } catch (_: Exception) { null } ?: continue
+            collectNodes(child, output, depth + 1)
+        }
+    }
+
+    private fun nodeText(node: AccessibilityNodeInfo): String {
+        val text = node.text?.toString().orEmpty()
+        if (text.isNotBlank()) return text.trim()
+        return node.contentDescription?.toString()?.trim().orEmpty()
+    }
+
+    private fun containsPhrase(source: String, phrase: String): Boolean {
+        val target = normalize(phrase)
+        return target.isNotBlank() && normalize(source).contains(target)
+    }
+
+    private fun normalize(value: String): String {
+        return value
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace('۰', '0').replace('۱', '1').replace('۲', '2')
+            .replace('۳', '3').replace('۴', '4').replace('۵', '5')
+            .replace('۶', '6').replace('۷', '7').replace('۸', '8')
+            .replace('۹', '9')
+            .replace('٠', '0').replace('١', '1').replace('٢', '2')
+            .replace('٣', '3').replace('٤', '4').replace('٥', '5')
+            .replace('٦', '6').replace('٧', '7').replace('٨', '8')
+            .replace('٩', '9')
+            .replace('\u200c', ' ')
+            .replace('\u200e', ' ')
+            .replace('\u200f', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .lowercase()
+    }
+
+    private fun setStatus(message: String, stage: String, screen: String) {
+        if (message == lastStatus) return
+        lastStatus = message
+        prefs.edit()
+            .putString("status", message)
+            .putString("stage", stage)
+            .putString("last_screen", screen.take(1800))
+            .putLong("status_at", System.currentTimeMillis())
+            .apply()
+    }
+}

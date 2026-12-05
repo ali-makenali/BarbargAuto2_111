@@ -2,6 +2,7 @@ package ir.barbarg.auto
 
 import android.Manifest
 import android.content.Context
+import android.content.ComponentName
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Bundle
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -43,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private var lastTraceCode = ""
     private val baseInfoPrefs by lazy { getSharedPreferences("barbarg_base_info_cache", MODE_PRIVATE) }
     private val credentialPrefs by lazy { getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE) }
+    private val automationPrefs by lazy { getSharedPreferences("barbarg_automation", MODE_PRIVATE) }
 
     private fun credentialKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -90,6 +93,52 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun isAutomationServiceEnabled(): Boolean {
+        val component = ComponentName(this, ir.barbarg.auto.automation.BarbargAutomationService::class.java)
+            .flattenToString()
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabled.split(':').any { it.equals(component, ignoreCase = true) }
+    }
+
+    private fun openAutomationSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (e: Exception) {
+            notifyPage(false, "بازکردن تنظیمات دسترسی‌پذیری ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+        }
+    }
+
+    private fun beginAutomation(payload: String, driverNationalCode: String) {
+        automationPrefs.edit()
+            .putString("payload", payload)
+            .putBoolean("automation_requested", true)
+            .putBoolean("pending_launch", true)
+            .putBoolean("target_clicked", false)
+            .putBoolean("vehicle_selected", false)
+            .putBoolean("driver_selected", false)
+            .putBoolean("new_cargo_clicked", false)
+            .putString("stage", "waiting_accessibility")
+            .putString("status", "اطلاعات حمل ذخیره شد؛ در حال آماده‌سازی اتوماسیون اپ رسمی.")
+            .putString("driver_national_code", driverNationalCode)
+            .apply()
+
+        if (isAutomationServiceEnabled()) {
+            automationPrefs.edit().putBoolean("pending_launch", false).apply()
+            launchOfficialMobileApp(driverNationalCode)
+        } else {
+            notifyPage(false, "برای تکمیل خودکار، سرویس «تکمیل خودکار باربرگ» را در صفحه تنظیمات دسترسی‌پذیری فعال کنید؛ پس از بازگشت، اپ رسمی باز می‌شود.")
+            openAutomationSettings()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (automationPrefs.getBoolean("pending_launch", false) && isAutomationServiceEnabled()) {
+            automationPrefs.edit().putBoolean("pending_launch", false).apply()
+            launchOfficialMobileApp(automationPrefs.getString("driver_national_code", "") ?: "")
+        }
+    }
+
     private fun launchOfficialMobileApp(driverNationalCode: String = "") {
         // Package name supplied from the installed official app details.
         val packageName = "com.baarnameshahri"
@@ -131,8 +180,10 @@ class MainActivity : AppCompatActivity() {
             resolvedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(resolvedIntent)
 
-            val suffix = if (driverNationalCode.matches(Regex("\\d{10}"))) {
-                " کد ملی راننده در برنامه ما انتخاب شده است؛ انتقال خودکار آن به اپ رسمی بدون رابط تبادل اطلاعات پشتیبانی‌شده ممکن نیست."
+            val suffix = if (automationPrefs.getBoolean("automation_requested", false)) {
+                " پس از ورود راننده، اتوماسیون انتخاب بارنامه حقیقی شهری و تکمیل فرم‌ها را آغاز می‌کند."
+            } else if (driverNationalCode.matches(Regex("\\d{10}"))) {
+                " کد ملی راننده برای اجرای فرایند آماده شد."
             } else {
                 " ورود و ثبت باربرگ را در اپ رسمی انجام دهید."
             }
@@ -190,6 +241,22 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openOfficialBarbarg() {
             runOnUiThread { launchOfficialMobileApp() }
+        }
+
+        @JavascriptInterface
+        fun enableAutomation() {
+            runOnUiThread { openAutomationSettings() }
+        }
+
+        @JavascriptInterface
+        fun getAutomationStatus(): String {
+            val result = JSONObject()
+                .put("enabled", isAutomationServiceEnabled())
+                .put("requested", automationPrefs.getBoolean("automation_requested", false))
+                .put("stage", automationPrefs.getString("stage", "idle"))
+                .put("message", automationPrefs.getString("status", "سرویس تکمیل خودکار هنوز اجرا نشده است."))
+                .put("screen", automationPrefs.getString("last_screen", ""))
+            return result.toString()
         }
 
         @JavascriptInterface
@@ -289,7 +356,7 @@ class MainActivity : AppCompatActivity() {
                 if (!nationalCode.matches(Regex("\\d{10}"))) {
                     notifyPage(false, "کد ملی معتبر راننده در اطلاعات انتخاب‌شده پیدا نشد؛ ابتدا راننده را انتخاب و اطلاعاتش را ذخیره کنید.")
                 } else {
-                    launchOfficialMobileApp(nationalCode)
+                    beginAutomation(json, nationalCode)
                 }
             }
         }
