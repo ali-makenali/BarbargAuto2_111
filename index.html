@@ -39,6 +39,7 @@ footer button{font-size:13px;padding:10px}
 </header>
 
 <main>
+<div id="vehicleDataCache" hidden><input type="hidden" id="v_plate"><input type="hidden" id="v_capacity"><input type="hidden" id="v_type"><input type="hidden" id="v_ins"><input type="hidden" id="v_active"></div>
 <div class="tabs">
 <button class="tab active" data-s="home">🏠 خانه</button>
 <button class="tab" data-s="driver">👤 راننده</button>
@@ -48,7 +49,7 @@ footer button{font-size:13px;padding:10px}
 
 <section id="home" class="section active">
 <div class="card"><h2>شروع حمل جدید</h2>
-<p class="small">اطلاعات خودرو، راننده، بار و مسیر را ذخیره کن. برنامه قبل از مرحله نهایی همه موارد را بررسی می‌کند.</p>
+<p class="small">اطلاعات راننده، بار و مسیر را ثبت کن؛ مشخصات خودرو از ناوگان ذخیره‌شده خوانده می‌شود. برنامه قبل از مرحله نهایی همه موارد را بررسی می‌کند.</p>
 <div class="grid">
 <button class="secondary" onclick="go('driver')">👤 اطلاعات راننده</button>
 <button class="secondary" onclick="go('cargo')">📦 اطلاعات بار</button>
