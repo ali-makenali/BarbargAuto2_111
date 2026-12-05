@@ -181,8 +181,16 @@ class BarbargAutomationService : AccessibilityService() {
             // The official app has used both word orders in different UI versions.
             // Prefer the exact current label before the shorter fallback phrase.
             if (clickAnyText(nodes, realUrbanBolLabels)) {
-                prefs.edit().putBoolean("target_clicked", true).putInt("workflow_step", 2)
-                    .putString("stage", "sender_information").apply()
+                prefs.edit()
+                    .putBoolean("target_clicked", true)
+                    .putBoolean("plate_dropdown_opened", false)
+                    .putBoolean("plate_selected", false)
+                    .putBoolean("vehicle_selected", false)
+                    .putBoolean("driver_dropdown_opened", false)
+                    .putBoolean("driver_selected", false)
+                    .putInt("workflow_step", 2)
+                    .putString("stage", "sender_information")
+                    .apply()
                 setStatus("دکمه «بارنامه حقیقی شهری» انتخاب شد؛ در حال بررسی فرم بعدی.", "opening_real_bol", screen)
                 return
             }
@@ -223,30 +231,94 @@ class BarbargAutomationService : AccessibilityService() {
         val driverCode = payload.optString("DriverNationalCode")
         val plate = payload.optString("PlaqueID")
 
-        if (workflowStep == 4 && (containsPhrase(normalizedScreen, "خودرو") || containsPhrase(normalizedScreen, "پلاک"))) {
-            if (!prefs.getBoolean("vehicle_selected", false) &&
-                (tryClickValue(nodes, plate) || tryClickValue(nodes, payload.optString("VehiclePlate")))) {
-                prefs.edit().putBoolean("vehicle_selected", true).putInt("workflow_step", 5)
-                    .putString("stage", "driver_selection").apply()
-                setStatus("خودرو و پلاک انتخاب شد؛ مرحله بعد انتخاب راننده است.", "vehicle_selected", screen)
+        if (workflowStep == 4) {
+            val plateOptions = listOf(plate, payload.optString("VehiclePlate"))
+                .filter(String::isNotBlank)
+
+            if (!prefs.getBoolean("plate_dropdown_opened", false)) {
+                if (clickDropdownLabel(nodes, listOf("انتخاب پلاک"))) {
+                    prefs.edit().putBoolean("plate_dropdown_opened", true)
+                        .putString("stage", "plate_list_opening").apply()
+                    setStatus("«انتخاب پلاک» باز شد؛ منتظر نمایش فهرست پلاک‌ها هستم.",
+                        "opening_plate_list", screen)
+                    return
+                }
+                setStatus("منتظر گزینه «انتخاب پلاک» هستم؛ تا باز شدن فهرست، پلاکی انتخاب نمی‌شود.",
+                    "waiting_plate_dropdown", screen)
                 return
             }
+
+            if (!prefs.getBoolean("plate_selected", false)) {
+                val matchingPlate = plateOptions.firstOrNull { option ->
+                    tryClickExactValue(nodes, option) || tryClickValue(nodes, option)
+                }
+                if (matchingPlate != null) {
+                    prefs.edit().putBoolean("plate_selected", true)
+                        .putString("selected_plate", matchingPlate).apply()
+                    setStatus("پلاک ثبت‌شده در اطلاعات خودرو از فهرست قابل مشاهده انتخاب شد؛ منتظر دکمه ادامه هستم.",
+                        "plate_selected_waiting_continue", screen)
+                    return
+                }
+                setStatus("فهرست پلاک‌ها باز شد، اما پلاک متناظر با خودروی انتخاب‌شده در اطلاعات پروژه دیده نشد؛ پلاک دیگری به‌صورت حدسی انتخاب نمی‌شود.",
+                    "waiting_matching_plate", screen)
+                return
+            }
+
+            if (clickContinue(nodes)) {
+                prefs.edit().putBoolean("vehicle_selected", true)
+                    .putBoolean("driver_dropdown_opened", false)
+                    .putBoolean("driver_selected", false)
+                    .putInt("workflow_step", 5)
+                    .putString("stage", "driver_selection").apply()
+                setStatus("پس از انتخاب پلاک، دکمه «ادامه» زده شد؛ اکنون فهرست راننده باز می‌شود.",
+                    "vehicle_continue_clicked", screen)
+                return
+            }
+            setStatus("پلاک انتخاب شده است؛ منتظر دکمه «ادامه» هستم.",
+                "plate_waiting_continue", screen)
+            return
         }
 
-        if (workflowStep == 5 && containsPhrase(normalizedScreen, "راننده")) {
-            if (!prefs.getBoolean("driver_selected", false) &&
-                (tryClickValue(nodes, driverName) || tryClickValue(nodes, driverCode))) {
-                prefs.edit().putBoolean("driver_selected", true).putInt("workflow_step", 6)
-                    .putString("stage", "cargo_selection").apply()
-                setStatus("راننده انتخاب شد؛ مرحله بعد «ثبت کالای جدید» است.", "driver_selected", screen)
+        if (workflowStep == 5) {
+            if (!prefs.getBoolean("driver_dropdown_opened", false)) {
+                if (clickDropdownLabel(nodes, listOf("راننده", "انتخاب راننده"))) {
+                    prefs.edit().putBoolean("driver_dropdown_opened", true)
+                        .putString("stage", "driver_list_opening").apply()
+                    setStatus("فهرست کشویی «راننده» باز شد؛ منتظر نمایش نام راننده هستم.",
+                        "opening_driver_list", screen)
+                    return
+                }
+                setStatus("منتظر گزینه «راننده» با فلش بازشونده هستم؛ هنوز نامی انتخاب نشده است.",
+                    "waiting_driver_dropdown", screen)
                 return
             }
-            if (!prefs.getBoolean("driver_selected", false) &&
-                (containsPhrase(normalizedScreen, driverName) || containsPhrase(normalizedScreen, driverCode)) &&
-                driverName.isNotBlank()) {
-                prefs.edit().putBoolean("driver_selected", true).putInt("workflow_step", 6)
-                    .putString("stage", "cargo_selection").apply()
+
+            if (!prefs.getBoolean("driver_selected", false)) {
+                val matchingDriver = listOf(driverName, driverCode)
+                    .filter(String::isNotBlank)
+                    .firstOrNull { option -> tryClickValue(nodes, option) }
+                if (matchingDriver != null) {
+                    prefs.edit().putBoolean("driver_selected", true)
+                        .putString("selected_driver", matchingDriver).apply()
+                    setStatus("نام راننده از فهرست بازشده انتخاب شد؛ منتظر دکمه «ادامه» هستم.",
+                        "driver_selected_waiting_continue", screen)
+                    return
+                }
+                setStatus("فهرست راننده باز شد، اما نام راننده ثبت‌شده در اطلاعات پروژه پیدا نشد؛ راننده دیگری انتخاب نمی‌شود.",
+                    "waiting_matching_driver", screen)
+                return
             }
+
+            if (clickContinue(nodes)) {
+                prefs.edit().putInt("workflow_step", 6)
+                    .putString("stage", "cargo_selection").apply()
+                setStatus("پس از انتخاب راننده، دکمه «ادامه» زده شد؛ مرحله بعد «ثبت کالای جدید» است.",
+                    "driver_continue_clicked", screen)
+                return
+            }
+            setStatus("راننده انتخاب شده است؛ منتظر دکمه «ادامه» هستم.",
+                "driver_waiting_continue", screen)
+            return
         }
 
         if (workflowStep == 6 && !prefs.getBoolean("new_cargo_clicked", false) &&
@@ -686,6 +758,36 @@ class BarbargAutomationService : AccessibilityService() {
             }
         }
         return false
+    }
+
+    private fun clickContinue(nodes: List<AccessibilityNodeInfo>): Boolean {
+        return clickAnyText(
+            nodes,
+            listOf("ادامه", "ادامه فرایند", "ادامه فرآیند", "مرحله بعد", "بعدی")
+        )
+    }
+
+    /**
+     * Click a dropdown's visible label, not an item from its expanded list.
+     * Exact label matching prevents a driver name or a plate option from
+     * being mistaken for the dropdown control.
+     */
+    private fun clickDropdownLabel(
+        nodes: List<AccessibilityNodeInfo>,
+        labels: List<String>
+    ): Boolean {
+        val expected = labels.map(::normalize)
+        val candidates = nodes.filter { node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@filter false
+            val label = normalize(nodeText(node)).trim()
+            label in expected ||
+                (node.isClickable && expected.any { label.startsWith("$it ") })
+        }.sortedByDescending { node ->
+            (if (node.isClickable) 100 else 0) +
+                (if (node.className?.toString()?.contains("Spinner", true) == true) 80 else 0) +
+                (if (normalize(nodeText(node)).trim() in expected) 30 else 0)
+        }
+        return candidates.any(::performClick)
     }
 
     private fun clickText(nodes: List<AccessibilityNodeInfo>, phrase: String): Boolean {
