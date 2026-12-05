@@ -119,6 +119,7 @@ class MainActivity : AppCompatActivity() {
             .putBoolean("vehicle_selected", false)
             .putBoolean("driver_selected", false)
             .putBoolean("new_cargo_clicked", false)
+            .putInt("workflow_step", 1)
             .putString("stage", "waiting_accessibility")
             .putString("status", "اطلاعات حمل ذخیره شد؛ در حال آماده‌سازی اتوماسیون اپ رسمی.")
             .putString("driver_national_code", driverNationalCode)
