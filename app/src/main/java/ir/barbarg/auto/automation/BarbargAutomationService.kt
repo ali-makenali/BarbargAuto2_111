@@ -510,8 +510,20 @@ class BarbargAutomationService : AccessibilityService() {
             )
         if (fields.size < 3) return false
 
-        return (0..2).all { index ->
-            val field = fields[index]
+        // Form captions are: "نام(اجباری)", "نام خانوادگی(اجباری)",
+        // and "شماره همراه" with the mobile hint beginning "(۰۹)".
+        val screenText = normalize(nodes.joinToString(" ") { nodeText(it) })
+        val hasNameCaption = screenText.contains(normalize("نام(اجباری)")) ||
+            screenText.contains(normalize("نام (اجباری)"))
+        val hasLastNameCaption = screenText.contains(normalize("نام خانوادگی(اجباری)")) ||
+            screenText.contains(normalize("نام خانوادگی (اجباری)"))
+        val hasMobileCaption = screenText.contains(normalize("شماره همراه")) ||
+            screenText.contains(normalize("(۰۹)")) || screenText.contains("(09)")
+        if (!hasNameCaption || !hasLastNameCaption || !hasMobileCaption) return false
+
+        val ordered = fields.take(3)
+        return ordered.indices.all { index ->
+            val field = ordered[index]
             val current = field.text?.toString()?.trim().orEmpty()
             if (normalize(current) == normalize(values[index])) {
                 true
@@ -787,17 +799,43 @@ class BarbargAutomationService : AccessibilityService() {
         labels: List<String>
     ): Boolean {
         val expected = labels.map(::normalize)
-        val candidates = nodes.filter { node ->
+        val matches = nodes.filter { node ->
             if (!node.isVisibleToUser || !node.isEnabled) return@filter false
             val label = normalize(nodeText(node)).trim()
-            label in expected ||
-                (node.isClickable && expected.any { label.startsWith("$it ") })
-        }.sortedByDescending { node ->
-            (if (node.isClickable) 100 else 0) +
-                (if (node.className?.toString()?.contains("Spinner", true) == true) 80 else 0) +
-                (if (normalize(nodeText(node)).trim() in expected) 30 else 0)
+            label in expected || expected.any { label.startsWith("$it ") }
         }
-        return candidates.any(::performClick)
+        // The text and the down-arrow are often separate children in the same
+        // dropdown. Click the nearest clickable container first, then its full
+        // visible row so the arrow area is included.
+        for (match in matches) {
+            var parent = match.parent
+            var depth = 0
+            while (parent != null && depth < 8) {
+                if (parent.isVisibleToUser && parent.isEnabled && parent.isClickable) {
+                    if (performClick(parent)) return true
+                }
+                parent = parent.parent
+                depth++
+            }
+            if (performClick(match)) return true
+            parent = match.parent
+            if (parent != null && tapNodeCenter(parent)) return true
+        }
+        return false
+    }
+
+    private fun tapNodeCenter(node: AccessibilityNodeInfo): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val rect = android.graphics.Rect()
+            node.getBoundsInScreen(rect)
+            if (!node.isVisibleToUser || rect.width() <= 0 || rect.height() <= 0) return false
+            val path = Path().apply { moveTo(rect.exactCenterX(), rect.exactCenterY()) }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (_: Exception) { false }
     }
 
     private fun clickText(nodes: List<AccessibilityNodeInfo>, phrase: String): Boolean {
