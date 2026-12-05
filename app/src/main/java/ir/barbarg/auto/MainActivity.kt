@@ -313,7 +313,31 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun connectService(nationalCode: String, mobile: String) {
-            runOnUiThread { launchOfficialMobileApp(nationalCode) }
+            runOnUiThread {
+                if (!nationalCode.matches(Regex("\\d{10}"))) {
+                    notifyPage(false, "کد ملی راننده برای شروع نشست خودکار معتبر نیست.")
+                    return@runOnUiThread
+                }
+                if (!isAutomationServiceEnabled()) {
+                    notifyPage(false, "سرویس تکمیل خودکار در تنظیمات اندروید فعال نیست.")
+                    openAutomationSettings()
+                    return@runOnUiThread
+                }
+                // Start the automation session before opening the official app.
+                // Previously this method only launched the app, leaving automation_requested=false.
+                automationPrefs.edit()
+                    .putString("payload", "{}")
+                    .putString("driver_national_code", nationalCode)
+                    .putBoolean("automation_requested", true)
+                    .putBoolean("pending_launch", false)
+                    .putBoolean("welcome_login_clicked", false)
+                    .putBoolean("login_clicked", false)
+                    .putBoolean("target_clicked", false)
+                    .putString("stage", "starting_login_session")
+                    .putString("status", "نشست خودکار فعال شد؛ در انتظار صفحه ورود اپ رسمی.")
+                    .apply()
+                launchOfficialMobileApp(nationalCode)
+            }
         }
 
         @JavascriptInterface
