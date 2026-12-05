@@ -94,17 +94,42 @@ class BarbargAutomationService : AccessibilityService() {
         }
 
         if (isLoginScreen(normalizedScreen)) {
-            setStatus("اپ رسمی باز است؛ ورود راننده را در خود اپ انجام دهید. بعد از ورود، انتخاب «بارنامه حقیقی شهری» به‌صورت خودکار انجام می‌شود.", "waiting_login", screen)
+            val editable = nodes.filter { it.isVisibleToUser && it.isEditable }
+            val usernameReady = editable.any { it.text?.toString()?.trim()?.isNotEmpty() == true &&
+                (containsPhrase(normalizedScreen, "کد ملی") || containsPhrase(normalizedScreen, "نام کاربری")) }
+            val passwordReady = editable.any { node ->
+                node.text?.toString()?.trim()?.isNotEmpty() == true &&
+                    (node.inputType and 0x80) != 0
+            } || editable.any { it.text?.toString()?.trim()?.isNotEmpty() == true && editable.size >= 2 }
+            val captchaRequired = containsPhrase(normalizedScreen, "عبارت امنیتی") ||
+                containsPhrase(normalizedScreen, "کد امنیتی") ||
+                containsPhrase(normalizedScreen, "حاصل جمع") ||
+                containsPhrase(normalizedScreen, "captcha")
+            val captchaReady = !captchaRequired || editable.any {
+                it.text?.toString()?.trim()?.isNotEmpty() == true &&
+                    (it.inputType and 0x80) == 0 &&
+                    it.text?.toString()?.trim()?.length in 1..5
+            }
+            if (usernameReady && passwordReady && captchaReady &&
+                !prefs.getBoolean("login_clicked", false) && clickAnyText(nodes, listOf("ورود", "ورود به سامانه", "ورود کاربران"))) {
+                prefs.edit().putBoolean("login_clicked", true).putString("stage", "login_submitted").apply()
+                setStatus("دکمه ورود انتخاب شد؛ منتظر پاسخ سامانه هستم.", "login_submitted", screen)
+                return
+            }
+            setStatus("صفحه ورود شناسایی شد؛ ابتدا کد ملی، رمز و در صورت نمایش، عبارت امنیتی را در اپ رسمی تکمیل کنید. سپس دکمه ورود انتخاب می‌شود.", "waiting_login_fields", screen)
             return
         }
 
         if (!prefs.getBoolean("target_clicked", false) &&
-            containsPhrase(normalizedScreen, "بارنامه حقیقی شهری")) {
-            if (clickText(nodes, "بارنامه حقیقی شهری")) {
+            (containsPhrase(normalizedScreen, "بارنامه حقیقی شهری") ||
+             containsPhrase(normalizedScreen, "بارنامه حقیقی"))) {
+            if (clickAnyText(nodes, listOf("بارنامه حقیقی شهری", "بارنامه حقیقی"))) {
                 prefs.edit().putBoolean("target_clicked", true).putString("stage", "opening_real_bol").apply()
                 setStatus("دکمه «بارنامه حقیقی شهری» انتخاب شد؛ در حال بررسی فرم بعدی.", "opening_real_bol", screen)
                 return
             }
+            setStatus("صفحه اصلی شناسایی شد اما دکمه بارنامه حقیقی شهری در درخت دسترس‌پذیری قابل کلیک نیست.", "target_button_not_clickable", screen)
+            return
         }
 
         val driverName = payload.optString("DriverName")
@@ -378,6 +403,24 @@ class BarbargAutomationService : AccessibilityService() {
         val hasPassword = containsPhrase(screen, "رمز عبور") || containsPhrase(screen, "کلمه عبور")
         val hasLogin = containsPhrase(screen, "ورود") || containsPhrase(screen, "کد ملی")
         return hasPassword && hasLogin && !containsPhrase(screen, "بارنامه حقیقی شهری")
+    }
+
+    private fun clickAnyText(nodes: List<AccessibilityNodeInfo>, phrases: List<String>): Boolean {
+        for (phrase in phrases) {
+            val expected = normalize(phrase)
+            val candidates = nodes.filter { node ->
+                node.isVisibleToUser && node.isEnabled &&
+                    normalize(nodeText(node)).contains(expected)
+            }.sortedByDescending { node ->
+                (if (node.isClickable) 100 else 0) +
+                    (if (node.className?.toString()?.contains("Button", true) == true) 20 else 0) +
+                    (if (normalize(nodeText(node)) == expected) 10 else 0)
+            }
+            for (candidate in candidates) {
+                if (performClick(candidate)) return true
+            }
+        }
+        return false
     }
 
     private fun clickText(nodes: List<AccessibilityNodeInfo>, phrase: String): Boolean {
