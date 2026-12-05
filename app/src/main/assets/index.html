@@ -39,9 +39,9 @@ footer button{font-size:13px;padding:10px}
 </header>
 
 <main>
+<div id="vehicleDataCache" hidden><input type="hidden" id="v_plate"><input type="hidden" id="v_plaque_type"><input type="hidden" id="v_owner_national"><input type="hidden" id="v_capacity"><input type="hidden" id="v_type"><input type="hidden" id="v_ins"><input type="hidden" id="v_active"></div>
 <div class="tabs">
 <button class="tab active" data-s="home">🏠 خانه</button>
-<button class="tab" data-s="vehicle">🚚 خودرو</button>
 <button class="tab" data-s="driver">👤 راننده</button>
 <button class="tab" data-s="cargo">📦 بار</button>
 <button class="tab" data-s="route">📍 مسیر</button><button class="tab" data-s="issue">🧾 صدور باربرگ</button>
@@ -49,22 +49,14 @@ footer button{font-size:13px;padding:10px}
 
 <section id="home" class="section active">
 <div class="card"><h2>داشبورد عملیات</h2><div class="grid"><div class="item"><b>آخرین کد رهگیری</b><div id="dashboardTrace">هنوز ثبت نشده</div></div><div class="item"><b>وضعیت ارتباط</b><div id="dashboardApi">احراز هویت هنگام صدور انجام می‌شود</div></div></div><div id="dashboardHistory"></div></div><div class="card"><h2>شروع حمل جدید</h2>
-<p class="small">اطلاعات خودرو، راننده، بار و مسیر را ذخیره کن. برنامه قبل از مرحله نهایی همه موارد را بررسی می‌کند.</p>
+<p class="small">اطلاعات راننده، بار و مسیر را ثبت کن؛ مشخصات خودرو از ناوگان ذخیره‌شده خوانده می‌شود. برنامه قبل از مرحله نهایی همه موارد را بررسی می‌کند.</p>
 <div class="grid">
-<button class="secondary" onclick="go('vehicle')">🚚 اطلاعات خودرو</button>
 <button class="secondary" onclick="go('driver')">👤 اطلاعات راننده</button>
 <button class="secondary" onclick="go('cargo')">📦 اطلاعات بار</button>
 <button class="secondary" onclick="go('route')">📍 مبدأ و مقصد</button>
 </div></div>
 <div class="card"><h2>⚠️ نکته مهم</h2><div class="status note">این ابزار فقط برای مدیریت و آماده‌سازی اطلاعات مربوط به <b>حمل واقعی</b> طراحی شده است. صدور یا ثبت نهایی باید توسط شما و از مسیر مجاز سامانه انجام شود.</div></div>
 </section>
-
-<section id="vehicle" class="section"><div class="card"><h2>🚚 مشخصات خودرو</h2>
-<label>پلاک</label><input id="v_plate" placeholder="مثال: 66 ع 267 ایران 42"><div class="row"><div><label>نوع پلاک</label><select id="v_plaque_type"><option value="">انتخاب کنید</option><option value="IRI">ایران</option><option value="KSH">کیش</option><option value="QSM">قشم</option><option value="CHB">چابهار</option><option value="ARS">ارس</option><option value="ANZ">انزلی</option><option value="ARV">اروند</option><option value="MAK">ماکو</option></select></div></div><label>کد ملی مالک خودرو (اگر مالک راننده است، کد ملی راننده)</label><input id="v_owner_national" inputmode="numeric" maxlength="11">
-<div class="row"><div><label>ظرفیت</label><input id="v_capacity" placeholder="مثال: 20 تن"></div><div><label>نوع بارگیر (فهرست رسمی UTCMS)</label><select id="v_type"><option value="">پس از اتصال بارگذاری می‌شود</option></select></div></div>
-<label>وضعیت بیمه شخص ثالث</label><select id="v_ins"><option value="">انتخاب کنید</option><option>دارد</option><option>ندارد</option></select>
-<label>وضعیت فعالیت</label><select id="v_active"><option value="">انتخاب کنید</option><option>فعال</option><option>غیرفعال</option></select>
-<button class="primary" onclick="saveVehicle()">ذخیره خودرو</button><div id="vmsg"></div><h3>فهرست خودروهای ذخیره‌شده</h3><div id="vehicleList"></div></div></section>
 
 <section id="driver" class="section"><div class="card"><h2>👤 مشخصات راننده</h2>
 <label>نام و نام خانوادگی</label><input id="d_name">
