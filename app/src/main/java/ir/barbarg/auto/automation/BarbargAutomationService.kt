@@ -485,60 +485,94 @@ class BarbargAutomationService : AccessibilityService() {
         payload: JSONObject,
         isSender: Boolean
     ): Boolean {
-        val values = if (isSender) {
-            listOf(
-                payload.optString("SenderName").trim(),
-                payload.optString("SenderLastName").trim(),
-                payload.optString("SenderMobile").trim()
+        val expected = if (isSender) {
+            mapOf(
+                "name" to payload.optString("SenderName").trim(),
+                "family" to payload.optString("SenderLastName").trim(),
+                "mobile" to payload.optString("SenderMobile").trim()
             )
         } else {
-            listOf(
-                payload.optString("RecieverName").trim(),
-                payload.optString("RecieverLastName").trim(),
-                payload.optString("RecieverMobile").trim()
+            mapOf(
+                "name" to payload.optString("RecieverName").trim(),
+                "family" to payload.optString("RecieverLastName").trim(),
+                "mobile" to payload.optString("RecieverMobile").trim()
             )
         }
-        if (values.any { it.isBlank() }) return false
+        if (expected.values.any(String::isBlank)) return false
 
-        // WebView versions of the official app do not expose labels and input
-        // hints consistently. Accept both editable nodes and EditText controls,
-        // discard zero-sized/duplicate wrappers, then use visual top-to-bottom order.
-        val candidates = nodes.filter { node ->
-            if (!node.isVisibleToUser || !node.isEnabled) return@filter false
-            val isTextInput = node.isEditable ||
+        // Build a label for each visible input from its hint/content-description and
+        // nearby preceding labels. This avoids treating a national-ID or address field
+        // as the mobile field when the official form exposes more than three inputs.
+        val inputs = nodes.mapIndexedNotNull { index, node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@mapIndexedNotNull null
+            val editable = node.isEditable ||
                 node.className?.toString()?.contains("EditText", ignoreCase = true) == true
-            if (!isTextInput) return@filter false
-            val rect = android.graphics.Rect()
-            node.getBoundsInScreen(rect)
-            rect.width() > 0 && rect.height() > 0
-        }.sortedWith(
-            compareBy<AccessibilityNodeInfo> {
-                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
-            }.thenBy {
-                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
+            if (!editable) return@mapIndexedNotNull null
+            val bounds = android.graphics.Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.width() <= 0 || bounds.height() <= 0) return@mapIndexedNotNull null
+
+            val labelParts = ArrayList<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                node.hintText?.toString()?.takeIf(String::isNotBlank)?.let(labelParts::add)
             }
-        )
+            node.contentDescription?.toString()?.takeIf(String::isNotBlank)?.let(labelParts::add)
+            for (i in index - 1 downTo maxOf(0, index - 5)) {
+                val previous = nodes[i]
+                if (previous.isEditable) continue
+                val candidate = nodeText(previous)
+                if (candidate.isNotBlank() && candidate.length <= 70) {
+                    labelParts.add(candidate)
+                    break
+                }
+            }
+            Triple(node, normalize(labelParts.joinToString(" ")), bounds)
+        }.distinctBy { (_, _, rect) -> "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}" }
+            .sortedWith(compareBy<Triple<AccessibilityNodeInfo, String, android.graphics.Rect>> { it.third.top }
+                .thenBy { it.third.left })
 
-        val fields = candidates.distinctBy { node ->
-            val rect = android.graphics.Rect()
-            node.getBoundsInScreen(rect)
-            "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
+        fun role(label: String): String {
+            val l = normalize(label)
+            return when {
+                l.contains("نام خانوادگی") || l.contains("نام‌خانوادگی") ||
+                    l.contains("نام فامیل") || l.contains("نام‌فامیل") -> "family"
+                l.contains("شماره همراه") || l.contains("شماره موبایل") ||
+                    l.contains("موبایل") || l.contains("تلفن همراه") || l.contains("تلفن") -> "mobile"
+                l.contains("نام") -> "name"
+                else -> ""
+            }
         }
-        if (fields.size < 3) return false
 
-        // The sender/receiver screen has three consecutive contact inputs in this
-        // fixed order: name, family name, mobile. Do not depend on fragile label text.
-        val ordered = fields.take(3)
+        val selected = LinkedHashMap<String, AccessibilityNodeInfo>()
+        inputs.forEach { (node, label, _) ->
+            val fieldRole = role(label)
+            if (fieldRole.isNotBlank() && fieldRole !in selected) selected[fieldRole] = node
+        }
+
+        // If the app version omits labels entirely, use positional fallback only when
+        // exactly three editable controls exist. With extra controls, stop rather than
+        // accidentally writing a phone number into the national-ID/address field.
+        if (selected.keys != expected.keys) {
+            val unlabeled = inputs.filter { (_, label, _) -> role(label).isBlank() }
+            if (inputs.size == 3 && unlabeled.size == 3) {
+                selected["name"] = inputs[0].first
+                selected["family"] = inputs[1].first
+                selected["mobile"] = inputs[2].first
+            }
+        }
+        if (selected.keys != expected.keys) return false
+
         var allVerified = true
-        ordered.forEachIndexed { index, field ->
-            val expected = values[index]
+        listOf("name", "family", "mobile").forEach { key ->
+            val field = selected[key] ?: run { allVerified = false; return@forEach }
+            val value = expected[key].orEmpty()
             val current = field.text?.toString()?.trim().orEmpty()
-            if (normalize(current) == normalize(expected)) return@forEachIndexed
+            if (normalize(current) == normalize(value)) return@forEach
 
             val args = Bundle().apply {
                 putCharSequence(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                    expected
+                    value
                 )
             }
             var applied = false
@@ -546,23 +580,20 @@ class BarbargAutomationService : AccessibilityService() {
                 field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 if (!applied) {
-                    // A second attempt after focusing handles WebView-backed EditTexts
-                    // that reject SET_TEXT until they own accessibility focus.
                     field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                     applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
+                field.refresh()
             } catch (_: Exception) {
                 applied = false
             }
-
             val verified = try {
-                field.refresh()
-                normalize(field.text?.toString()?.trim().orEmpty()) == normalize(expected)
+                normalize(field.text?.toString()?.trim().orEmpty()) == normalize(value)
             } catch (_: Exception) {
                 false
             }
-            if (!verified) allVerified = false
+            if (!applied || !verified) allVerified = false
         }
         return allVerified
     }
