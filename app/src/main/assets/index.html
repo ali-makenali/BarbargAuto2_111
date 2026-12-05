@@ -102,6 +102,29 @@ class="primary" onclick="saveRoute()">ذخیره مشخصات بارنامه</bu
 </footer>
 
 <script>
+/* Reliable form filling and asynchronous element lookup helpers */
+function fillField(el, v) {
+  if (!el) throw new Error('fillField: element is required');
+  const proto = el.tagName === 'TEXTAREA'
+    ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+  if (!descriptor || !descriptor.set) throw new Error('fillField: value setter unavailable');
+  descriptor.set.call(el, v);
+  ['input','change','blur'].forEach(t =>
+    el.dispatchEvent(new Event(t, {bubbles: true})));
+}
+
+function waitFor(sel, ms = 15000) {
+  return new Promise((ok, fail) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      const el = document.querySelector(sel);
+      if (el) { clearInterval(iv); ok(el); }
+      else if (Date.now() - t0 > ms) { clearInterval(iv); fail(new Error('not found: ' + sel)); }
+    }, 300);
+  });
+}
+
 const $=id=>document.getElementById(id);
 const fields={
 vehicle:['v_capacity','v_type','v_ins','v_active'],
