@@ -443,6 +443,16 @@ class MainActivity : AppCompatActivity() {
                         return@runOnUiThread
                     }
 
+                    if (missing.isNotEmpty()) {
+    notifyPage(false, "اطلاعات ارسالی ناقص است: " + missing.joinToString("، ") + "؛ اطلاعات را در داشبورد تکمیل و ذخیره کنید.")
+    return@runOnUiThread
+}
+
+// ⬇️ این خط را اضافه کنید
+android.util.Log.e("BarbargAuto",
+    "ISSUE_BOL_READY nationalCode=$nationalCode payload=${request.toString()}")
+
+beginAutomation(request.toString(), nationalCode)
                     beginAutomation(request.toString(), nationalCode)
                 } catch (e: Exception) {
                     notifyPage(false, "خواندن اطلاعات درخواست صدور ناموفق بود: " + (e.message ?: "خطای نامشخص"))
