@@ -381,18 +381,28 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 try {
                     val request = JSONObject(json)
-                    fun firstValue(vararg keys: String): String =
-                        keys.asSequence().map { request.optString(it).trim() }
-                            .firstOrNull { it.isNotBlank() }.orEmpty()
+                    // Merge the submitted request with the durable route record. This
+                    // prevents a stale/partial WebView payload from dropping contacts
+                    // that were explicitly saved in the Sender/Receiver sections.
+                    val savedRoute = localDb.get("route", "current") ?: JSONObject()
+                    fun firstValue(vararg keys: String): String {
+                        for (source in listOf(request, savedRoute)) {
+                            for (key in keys) {
+                                val value = source.optString(key).trim()
+                                if (value.isNotBlank() && value != "null") return value
+                            }
+                        }
+                        return ""
+                    }
 
-                    // Normalize dashboard IDs and legacy aliases into the exact
-                    // canonical properties consumed by the accessibility service.
-                    request.put("SenderName", firstValue("SenderName", "senderName", "sender_name", "s_name"))
-                    request.put("SenderLastName", firstValue("SenderLastName", "senderLastName", "sender_last_name", "s_family"))
-                    request.put("SenderMobile", firstValue("SenderMobile", "senderMobile", "sender_mobile", "s_phone"))
-                    request.put("RecieverName", firstValue("RecieverName", "ReceiverName", "receiverName", "receiver_name", "r_name"))
-                    request.put("RecieverLastName", firstValue("RecieverLastName", "ReceiverLastName", "receiverLastName", "receiver_last_name", "r_family"))
-                    request.put("RecieverMobile", firstValue("RecieverMobile", "ReceiverMobile", "receiverMobile", "receiver_mobile", "r_phone"))
+                    // Normalize dashboard IDs, older drafts and saved route fields
+                    // into the canonical properties consumed by AccessibilityService.
+                    request.put("SenderName", firstValue("SenderName", "senderName", "sender_name", "senderFirstName", "sender_first_name", "s_name"))
+                    request.put("SenderLastName", firstValue("SenderLastName", "senderLastName", "sender_last_name", "senderFamily", "sender_family", "s_family"))
+                    request.put("SenderMobile", firstValue("SenderMobile", "senderMobile", "sender_mobile", "senderPhone", "sender_phone", "s_phone"))
+                    request.put("RecieverName", firstValue("RecieverName", "ReceiverName", "receiverName", "receiver_name", "receiverFirstName", "receiver_first_name", "r_name"))
+                    request.put("RecieverLastName", firstValue("RecieverLastName", "ReceiverLastName", "receiverLastName", "receiver_last_name", "receiverFamily", "receiver_family", "r_family"))
+                    request.put("RecieverMobile", firstValue("RecieverMobile", "ReceiverMobile", "receiverMobile", "receiver_mobile", "receiverPhone", "receiver_phone", "r_phone"))
 
                     val nationalCode = request.optString("DriverNationalCode").trim()
                     if (!nationalCode.matches(Regex("\\d{10}"))) {
