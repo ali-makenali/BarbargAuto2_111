@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         automationPrefs.edit()
             .putString("payload", payload)
             .putBoolean("automation_requested", true)
+            .putBoolean("login_only_requested", false)
             .putBoolean("pending_launch", true)
             .putBoolean("welcome_login_clicked", false)
             .putBoolean("login_clicked", false)
@@ -330,16 +331,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 // Start the automation session before opening the official app.
                 // Previously this method only launched the app, leaving automation_requested=false.
+                // This path is for authentication/list loading only. It must not
+                // launch the issuance workflow with an empty payload.
                 automationPrefs.edit()
                     .putString("payload", "{}")
                     .putString("driver_national_code", nationalCode)
-                    .putBoolean("automation_requested", true)
+                    .putBoolean("automation_requested", false)
+                    .putBoolean("login_only_requested", true)
                     .putBoolean("pending_launch", false)
                     .putBoolean("welcome_login_clicked", false)
                     .putBoolean("login_clicked", false)
                     .putBoolean("target_clicked", false)
                     .putString("stage", "starting_login_session")
-                    .putString("status", "نشست خودکار فعال شد؛ در انتظار صفحه ورود اپ رسمی.")
+                    .putString("status", "ورود رسمی برای اتصال آغاز شد؛ پس از ورود، صدور با درخواست کامل جداگانه شروع می‌شود.")
                     .apply()
                 launchOfficialMobileApp(nationalCode)
             }
