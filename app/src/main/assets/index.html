@@ -186,6 +186,7 @@ function save(k,msg){
  else localStorage.setItem('barbot_'+k,JSON.stringify(o));
  $(msg).innerHTML='<div class="status '+(ok?'ok':'bad')+'">'+(ok?'✓ در بانک اطلاعاتی دستگاه ذخیره شد.':'ذخیره‌سازی ناموفق بود.')+'</div>';
  refreshCounts();check();
+ return !!ok;
 }
 function normalizeNationalCode(value){
  return String(value||'')
@@ -210,7 +211,22 @@ function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
   refreshCounts();check();
 }
 function saveCargo(){save('cargo','cmsg')} function saveRoute(){save('route','rmsg')}
-function savePartyInfo(){save("route","rmsg");$("senderMsg").innerHTML='<div class="status ok">اطلاعات ذخیره شد.</div>';$("receiverMsg").innerHTML='<div class="status ok">اطلاعات ذخیره شد.</div>';}
+function savePartyInfo(){
+ const senderValues=[$("s_name").value.trim(),$("s_family").value.trim(),$("s_phone").value.trim()];
+ if(senderValues.some(v=>!v)){
+  $("senderMsg").innerHTML='<div class="status bad">ذخیره نشد: نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.</div>';
+  return false;
+ }
+ const ok=save("route","rmsg");
+ $("senderMsg").innerHTML=ok
+  ? '<div class="status ok">✓ اطلاعات فرستنده در بانک اطلاعاتی دستگاه ذخیره شد.</div>'
+  : '<div class="status bad">ذخیره اطلاعات فرستنده ناموفق بود؛ دوباره تلاش کنید.</div>';
+ const receiverValues=[$("r_name").value.trim(),$("r_family").value.trim(),$("r_phone").value.trim()];
+ $("receiverMsg").innerHTML=receiverValues.every(v=>v)
+  ? (ok ? '<div class="status ok">اطلاعات گیرنده نیز همراه اطلاعات مسیر ذخیره شد.</div>' : '<div class="status bad">ذخیره اطلاعات گیرنده تأیید نشد.</div>')
+  : '<div class="status">اطلاعات گیرنده هنوز تکمیل نشده است.</div>';
+ return ok;
+}
 function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.");return;}go("receiver");$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
 function showSenderStep(){$("senderStep").style.display="block";$("receiverStep").style.display="none";$("routeStep").style.display="none";}
 function showRouteStep(){if(!$("r_name").value.trim()||!$("r_family").value.trim()||!$("r_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل گیرنده را کامل کنید.");return;}go("route");$("senderStep").style.display="none";$("receiverStep").style.display="none";$("routeStep").style.display="block";}
