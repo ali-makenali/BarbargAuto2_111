@@ -1,17 +1,4 @@
-private fun beginAutomation(payload: String, driverNationalCode: String) {
-    // ⬇️ این خط را اضافه کنید
-    android.util.Log.e("BarbargAuto",
-        "BEGIN_AUTOMATION payloadLength=${payload.length} payload=$payload")
-
-    automationPrefs.edit()
-      .putString("payload", payload)
-     .putBoolean("automation_requested", true)
-        // ... بقیه کد بدون تغییر
-        .apply()
-    // ...
-}
-    // ...package ir.barbarg.auto
-
+// ...package ir.barbarg.auto
 import android.Manifest
 import android.content.Context
 import android.content.ComponentName
@@ -26,6 +13,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -121,6 +109,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun beginAutomation(payload: String, driverNationalCode: String) {
+        // ⬇️ [DEBUG] لاگ جدید
+        Log.e("BarbargAuto",
+            "BEGIN_AUTOMATION payloadLength=${payload.length} payload=$payload")
+
         automationPrefs.edit()
             .putString("payload", payload)
             .putBoolean("automation_requested", true)
@@ -208,6 +200,7 @@ class MainActivity : AppCompatActivity() {
             notifyPage(false, "اجرای اپلیکیشن رسمی باربرگ ناموفق بود: " + (e.message ?: "خطای نامشخص"))
         }
     }
+
     private fun openDashboard() {
         val root = FrameLayout(this)
         val web = WebView(this).apply {
@@ -311,8 +304,13 @@ class MainActivity : AppCompatActivity() {
         fun saveLocalRecord(type: String, key: String, json: String): Boolean {
             return try {
                 val record = JSONObject(json)
+                // ⬇️ [DEBUG] لاگ جدید — ورودی
+                Log.e("BarbargAuto",
+                    "SAVE_LOCAL_RECORD type=$type key=$key json=${json.take(400)}")
                 val saved = localDb.put(type, key, record)
-                // Cloud sync is independent from UTCMS driver authentication.
+                // ⬇️ [DEBUG] لاگ جدید — نتیجه
+                Log.e("BarbargAuto",
+                    "SAVE_LOCAL_RECORD_RESULT type=$type key=$key saved=$saved")
                 saved
             } catch (_: Exception) { false }
         }
@@ -448,16 +446,10 @@ class MainActivity : AppCompatActivity() {
                         return@runOnUiThread
                     }
 
-                    if (missing.isNotEmpty()) {
-    notifyPage(false, "اطلاعات ارسالی ناقص است: " + missing.joinToString("، ") + "؛ اطلاعات را در داشبورد تکمیل و ذخیره کنید.")
-    return@runOnUiThread
-}
+                    // ⬇️ [DEBUG] لاگ جدید
+                    Log.e("BarbargAuto",
+                        "ISSUE_BOL_READY nationalCode=$nationalCode payload=${request.toString()}")
 
-// ⬇️ این خط را اضافه کنید
-android.util.Log.e("BarbargAuto",
-    "ISSUE_BOL_READY nationalCode=$nationalCode payload=${request.toString()}")
-
-beginAutomation(request.toString(), nationalCode)
                     beginAutomation(request.toString(), nationalCode)
                 } catch (e: Exception) {
                     notifyPage(false, "خواندن اطلاعات درخواست صدور ناموفق بود: " + (e.message ?: "خطای نامشخص"))
