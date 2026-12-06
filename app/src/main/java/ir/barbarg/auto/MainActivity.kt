@@ -4,8 +4,13 @@ private fun beginAutomation(payload: String, driverNationalCode: String) {
         "BEGIN_AUTOMATION payloadLength=${payload.length} payload=$payload")
 
     automationPrefs.edit()
-        .putString("payload", payload)
-        // ...package ir.barbarg.auto
+      .putString("payload", payload)
+     .putBoolean("automation_requested", true)
+        // ... بقیه کد بدون تغییر
+        .apply()
+    // ...
+}
+    // ...package ir.barbarg.auto
 
 import android.Manifest
 import android.content.Context
