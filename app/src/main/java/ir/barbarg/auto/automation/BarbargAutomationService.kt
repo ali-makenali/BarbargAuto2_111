@@ -220,8 +220,10 @@ class BarbargAutomationService : AccessibilityService() {
                         "party_continue_not_found_" + workflowStep, screen)
                     return
                 }
+                val fillError = prefs.getString("party_fill_error", "") ?: ""
                 setStatus("فرم " + expectedParty +
-                    " شناسایی شد؛ برای ادامه باید سه کادر نام، نام خانوادگی و شماره همراه با اطلاعات معتبر تکمیل شوند.",
+                    " شناسایی شد، اما تکمیل سه کادر تأیید نشد." +
+                    if (fillError.isNotBlank()) " علت: " + fillError else " اطلاعات ذخیره‌شده یا کادرهای قابل ویرایش کافی نیستند.",
                     "workflow_party_" + workflowStep, screen)
                 return
             }
@@ -480,29 +482,44 @@ class BarbargAutomationService : AccessibilityService() {
         payload: JSONObject,
         isSender: Boolean
     ): Boolean {
-        val values = if (isSender) {
-            listOf(
-                payload.optString("SenderName").trim(),
-                payload.optString("SenderLastName").trim(),
-                payload.optString("SenderMobile").trim()
-            )
-        } else {
-            listOf(
-                payload.optString("RecieverName").trim(),
-                payload.optString("RecieverLastName").trim(),
-                payload.optString("RecieverMobile").trim()
-            )
-        }
-        if (values.any { it.isBlank() }) return false
+        fun digitsOnly(value: String): String = value
+            .replace('۰', '0').replace('۱', '1').replace('۲', '2')
+            .replace('۳', '3').replace('۴', '4').replace('۵', '5')
+            .replace('۶', '6').replace('۷', '7').replace('۸', '8')
+            .replace('۹', '9')
+            .replace('٠', '0').replace('١', '1').replace('٢', '2')
+            .replace('٣', '3').replace('٤', '4').replace('٥', '5')
+            .replace('٦', '6').replace('٧', '7').replace('٨', '8')
+            .replace('٩', '9')
+            .filter(Char::isDigit)
 
-        // WebView versions of the official app do not expose labels and input
-        // hints consistently. Accept both editable nodes and EditText controls,
-        // discard zero-sized/duplicate wrappers, then use visual top-to-bottom order.
+        val firstName = if (isSender) payload.optString("SenderName").trim()
+            else payload.optString("RecieverName").trim()
+        val lastName = if (isSender) payload.optString("SenderLastName").trim()
+            else payload.optString("RecieverLastName").trim()
+        val rawMobile = if (isSender) payload.optString("SenderMobile").trim()
+            else payload.optString("RecieverMobile").trim()
+
+        var mobile = digitsOnly(rawMobile)
+        if (mobile.startsWith("0098")) mobile = "0" + mobile.drop(4)
+        else if (mobile.startsWith("98") && mobile.length == 12) mobile = "0" + mobile.drop(2)
+        else if (mobile.length == 10 && mobile.startsWith("9")) mobile = "0" + mobile
+
+        if (firstName.isBlank() || lastName.isBlank() || !mobile.matches(Regex("09\\d{9}"))) {
+            prefs.edit().putString(
+                "party_fill_error",
+                if (firstName.isBlank() || lastName.isBlank()) "اطلاعات نام یا نام خانوادگی در فرم باربرگ ذخیره نشده است."
+                else "شماره همراه باید ۱۱ رقم و با 09 شروع شود؛ شماره ذخیره‌شده معتبر نیست."
+            ).apply()
+            return false
+        }
+
+        // The sender/receiver page may expose optional inputs as editable nodes too.
+        // Select visible controls in visual order; only the first three are mandatory.
         val candidates = nodes.filter { node ->
             if (!node.isVisibleToUser || !node.isEnabled) return@filter false
-            val isTextInput = node.isEditable ||
-                node.className?.toString()?.contains("EditText", ignoreCase = true) == true
-            if (!isTextInput) return@filter false
+            val cls = node.className?.toString().orEmpty()
+            if (!(node.isEditable || cls.contains("EditText", ignoreCase = true))) return@filter false
             val rect = android.graphics.Rect()
             node.getBoundsInScreen(rect)
             rect.width() > 0 && rect.height() > 0
@@ -512,58 +529,73 @@ class BarbargAutomationService : AccessibilityService() {
             }.thenBy {
                 android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
             }
-        )
-
-        val fields = candidates.distinctBy { node ->
+        ).distinctBy { node ->
             val rect = android.graphics.Rect()
             node.getBoundsInScreen(rect)
             "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
         }
-        // The three contact fields are mandatory. Optional controls may be
-        // present in different app versions; they must never block these fields.
-        if (fields.size < 3) return false
+
+        if (candidates.size < 3) {
+            prefs.edit().putString(
+                "party_fill_error",
+                "درخت دسترس‌پذیری فقط ${candidates.size} کادر قابل ویرایش پیدا کرد؛ حداقل ۳ کادر لازم است."
+            ).apply()
+            return false
+        }
 
         fun writeAndVerify(field: AccessibilityNodeInfo, expected: String): Boolean {
-            val current = field.text?.toString()?.trim().orEmpty()
-            if (normalize(current) == normalize(expected)) return true
-            val args = Bundle().apply {
-                putCharSequence(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                    expected
-                )
-            }
+            val expectedNormalized = normalize(expected)
             try {
                 field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                var applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                var applied = field.performAction(
+                    AccessibilityNodeInfo.ACTION_SET_TEXT,
+                    Bundle().apply {
+                        putCharSequence(
+                            AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                            expected
+                        )
+                    }
+                )
                 if (!applied) {
                     field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                    applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    applied = field.performAction(
+                        AccessibilityNodeInfo.ACTION_SET_TEXT,
+                        Bundle().apply {
+                            putCharSequence(
+                                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                                expected
+                            )
+                        }
+                    )
                 }
-                // Do not trust ACTION_SET_TEXT's return value alone; read the
-                // control back because some WebView controls report success without
-                // updating their underlying value.
                 field.refresh()
                 val actual = normalize(field.text?.toString()?.trim().orEmpty())
-                return applied && actual == normalize(expected) ||
-                    actual == normalize(expected)
+                // Some WebView-backed controls accept SET_TEXT but do not expose
+                // their current value through AccessibilityNodeInfo.text.
+                return if (actual.isNotBlank()) actual == expectedNormalized else applied
             } catch (_: Exception) {
                 return false
             }
         }
 
-        // Verify each required contact value independently.
-        var requiredVerified = true
-        for (index in 0 until 3) {
-            if (!writeAndVerify(fields[index], values[index])) requiredVerified = false
+        val requiredValues = listOf(firstName, lastName, mobile)
+        val results = requiredValues.mapIndexed { index, value ->
+            writeAndVerify(candidates[index], value)
+        }
+        if (results.any { !it }) {
+            prefs.edit().putString(
+                "party_fill_error",
+                "حداقل یکی از سه کادر نام، نام خانوادگی یا همراه مقدار را نپذیرفت؛ نتیجه ثبت متن در کنترل‌ها تأیید نشد."
+            ).apply()
+            return false
         }
 
-        // Preserve the requested zero defaults for optional fields, when present.
-        // Optional controls are best-effort and cannot invalidate the three
-        // required contact fields.
-        fields.drop(3).take(3).forEach { field -> writeAndVerify(field, "0") }
-
-        return requiredVerified
+        // Optional fields are not prerequisites. Keep the requested zero defaults
+        // only when the official form exposes those controls.
+        candidates.drop(3).take(3).forEach { field -> writeAndVerify(field, "0") }
+        prefs.edit().remove("party_fill_error").apply()
+        return true
     }
 
     private data class FillResult(val changed: Int, val recognized: Int, val unfilled: Int)
