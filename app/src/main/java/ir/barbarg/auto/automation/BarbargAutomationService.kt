@@ -106,7 +106,10 @@ class BarbargAutomationService : AccessibilityService() {
         } catch (_: Exception) {
             JSONObject()
         }
-
+android.util.Log.e("BarbargAutoService",
+    "PROCESS_SCREEN payload=${payload.toString()} " +
+    "stage=${prefs.getString("stage", "")} " +
+    "step=${prefs.getInt("workflow_step", 0)}")
         if (isFinalReview(normalizedScreen)) {
             prefs.edit().putBoolean("automation_requested", false)
                 .putString("stage", "awaiting_manual_confirmation").apply()
