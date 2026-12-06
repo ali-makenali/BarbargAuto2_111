@@ -379,11 +379,44 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun issueBol(json: String) {
             runOnUiThread {
-                val nationalCode = try { JSONObject(json).optString("DriverNationalCode") } catch (_: Exception) { "" }
-                if (!nationalCode.matches(Regex("\\d{10}"))) {
-                    notifyPage(false, "کد ملی معتبر راننده در اطلاعات انتخاب‌شده پیدا نشد؛ ابتدا راننده را انتخاب و اطلاعاتش را ذخیره کنید.")
-                } else {
-                    beginAutomation(json, nationalCode)
+                try {
+                    val request = JSONObject(json)
+                    fun firstValue(vararg keys: String): String =
+                        keys.asSequence().map { request.optString(it).trim() }
+                            .firstOrNull { it.isNotBlank() }.orEmpty()
+
+                    // Normalize dashboard IDs and legacy aliases into the exact
+                    // canonical properties consumed by the accessibility service.
+                    request.put("SenderName", firstValue("SenderName", "senderName", "sender_name", "s_name"))
+                    request.put("SenderLastName", firstValue("SenderLastName", "senderLastName", "sender_last_name", "s_family"))
+                    request.put("SenderMobile", firstValue("SenderMobile", "senderMobile", "sender_mobile", "s_phone"))
+                    request.put("RecieverName", firstValue("RecieverName", "ReceiverName", "receiverName", "receiver_name", "r_name"))
+                    request.put("RecieverLastName", firstValue("RecieverLastName", "ReceiverLastName", "receiverLastName", "receiver_last_name", "r_family"))
+                    request.put("RecieverMobile", firstValue("RecieverMobile", "ReceiverMobile", "receiverMobile", "receiver_mobile", "r_phone"))
+
+                    val nationalCode = request.optString("DriverNationalCode").trim()
+                    if (!nationalCode.matches(Regex("\\d{10}"))) {
+                        notifyPage(false, "کد ملی معتبر راننده در اطلاعات انتخاب‌شده پیدا نشد؛ ابتدا راننده را انتخاب و اطلاعاتش را ذخیره کنید.")
+                        return@runOnUiThread
+                    }
+
+                    val missing = listOf(
+                        "نام فرستنده" to request.optString("SenderName"),
+                        "نام خانوادگی فرستنده" to request.optString("SenderLastName"),
+                        "شماره همراه فرستنده" to request.optString("SenderMobile"),
+                        "نام گیرنده" to request.optString("RecieverName"),
+                        "نام خانوادگی گیرنده" to request.optString("RecieverLastName"),
+                        "شماره همراه گیرنده" to request.optString("RecieverMobile")
+                    ).filter { it.second.isBlank() }.map { it.first }
+
+                    if (missing.isNotEmpty()) {
+                        notifyPage(false, "اطلاعات ارسالی ناقص است: " + missing.joinToString("، ") + "؛ اطلاعات را در داشبورد تکمیل و ذخیره کنید.")
+                        return@runOnUiThread
+                    }
+
+                    beginAutomation(request.toString(), nationalCode)
+                } catch (e: Exception) {
+                    notifyPage(false, "خواندن اطلاعات درخواست صدور ناموفق بود: " + (e.message ?: "خطای نامشخص"))
                 }
             }
         }
