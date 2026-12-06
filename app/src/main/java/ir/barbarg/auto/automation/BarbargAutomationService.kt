@@ -524,7 +524,7 @@ class BarbargAutomationService : AccessibilityService() {
             prefs.edit().putString(
                 "party_fill_error",
                 when {
-                    firstName.isBlank() && lastName.isBlank() -> "نام و نام خانوادگی فرستنده در اطلاعات ارسالی وجود ندارد؛ بخش اطلاعات فرستنده را ذخیره کنید."
+                    firstName.isBlank() && lastName.isBlank() -> "نام و نام خانوادگی " + (if (isSender) "فرستنده" else "گیرنده") + " در اطلاعات ارسالی وجود ندارد؛ بخش اطلاعات " + (if (isSender) "فرستنده" else "گیرنده") + " را ذخیره کنید."
                     firstName.isBlank() -> "نام فرستنده در اطلاعات ارسالی خالی است؛ مقدار فیلد نام (s_name) را ذخیره کنید."
                     lastName.isBlank() -> "نام خانوادگی فرستنده در اطلاعات ارسالی خالی است؛ مقدار فیلد نام خانوادگی (s_family) را ذخیره کنید."
                     else -> "شماره همراه باید ۱۱ رقم و با 09 شروع شود؛ شماره ذخیره‌شده معتبر نیست."
