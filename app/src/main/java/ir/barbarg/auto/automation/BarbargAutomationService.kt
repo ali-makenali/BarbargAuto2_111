@@ -519,50 +519,51 @@ class BarbargAutomationService : AccessibilityService() {
             node.getBoundsInScreen(rect)
             "${rect.left}:${rect.top}:${rect.right}:${rect.bottom}"
         }
-        // Some official-app versions show only five fields on this page,
-        // while others show six. Requiring exactly six caused the whole form
-        // fill to abort before entering even the first value.
-        // Require only the three mandatory contact fields. Fill up to three
-        // additional visible optional fields with "0", if they exist.
+        // The three contact fields are mandatory. Optional controls may be
+        // present in different app versions; they must never block these fields.
         if (fields.size < 3) return false
 
-        val ordered = fields.take(6)
-        var allVerified = true
-        ordered.forEachIndexed { index, field ->
-            val expected = if (index < 3) values[index] else "0"
+        fun writeAndVerify(field: AccessibilityNodeInfo, expected: String): Boolean {
             val current = field.text?.toString()?.trim().orEmpty()
-            if (normalize(current) == normalize(expected)) return@forEachIndexed
-
+            if (normalize(current) == normalize(expected)) return true
             val args = Bundle().apply {
                 putCharSequence(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                     expected
                 )
             }
-            var applied = false
             try {
                 field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                var applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 if (!applied) {
-                    // A second attempt after focusing handles WebView-backed EditTexts
-                    // that reject SET_TEXT until they own accessibility focus.
                     field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                     applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
-            } catch (_: Exception) {
-                applied = false
-            }
-
-            val verified = try {
+                // Do not trust ACTION_SET_TEXT's return value alone; read the
+                // control back because some WebView controls report success without
+                // updating their underlying value.
                 field.refresh()
-                normalize(field.text?.toString()?.trim().orEmpty()) == normalize(expected)
+                val actual = normalize(field.text?.toString()?.trim().orEmpty())
+                return applied && actual == normalize(expected) ||
+                    actual == normalize(expected)
             } catch (_: Exception) {
-                false
+                return false
             }
-            if (!verified) allVerified = false
         }
-        return allVerified
+
+        // Verify each required contact value independently.
+        var requiredVerified = true
+        for (index in 0 until 3) {
+            if (!writeAndVerify(fields[index], values[index])) requiredVerified = false
+        }
+
+        // Preserve the requested zero defaults for optional fields, when present.
+        // Optional controls are best-effort and cannot invalidate the three
+        // required contact fields.
+        fields.drop(3).take(3).forEach { field -> writeAndVerify(field, "0") }
+
+        return requiredVerified
     }
 
     private data class FillResult(val changed: Int, val recognized: Int, val unfilled: Int)
