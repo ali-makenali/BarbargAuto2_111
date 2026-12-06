@@ -225,19 +225,33 @@ function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
 }
 function saveCargo(){save('cargo','cmsg')} function saveRoute(){save('route','rmsg')}
 function savePartyInfo(){
- const senderValues=[$("s_name").value.trim(),$("s_family").value.trim(),$("s_phone").value.trim()];
- if(senderValues.some(v=>!v)){
-  $("senderMsg").innerHTML='<div class="status bad">ذخیره نشد: نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.</div>';
+ // Save only the contact section the user is currently editing. Both contacts
+ // remain in the same "current" route record so one save cannot erase the other.
+ const editingSender=$("sender").classList.contains("active");
+ const ids=editingSender?["s_name","s_family","s_phone"]:["r_name","r_family","r_phone"];
+ const msg=editingSender?"senderMsg":"receiverMsg";
+ const labels=editingSender
+  ? ["نام فرستنده","نام خانوادگی فرستنده","شماره همراه فرستنده"]
+  : ["نام گیرنده","نام خانوادگی گیرنده","شماره همراه گیرنده"];
+ const values=ids.map(id=>$(id).value.trim());
+ const missing=values.map((v,i)=>v?null:labels[i]).filter(Boolean);
+ if(missing.length){
+  $(msg).innerHTML='<div class="status bad">ذخیره نشد؛ این موارد را تکمیل کنید: '+missing.join("، ")+'</div>';
   return false;
  }
- const ok=save("route","rmsg");
- $("senderMsg").innerHTML=ok
-  ? '<div class="status ok">✓ اطلاعات فرستنده در بانک اطلاعاتی دستگاه ذخیره شد.</div>'
-  : '<div class="status bad">ذخیره اطلاعات فرستنده ناموفق بود؛ دوباره تلاش کنید.</div>';
- const receiverValues=[$("r_name").value.trim(),$("r_family").value.trim(),$("r_phone").value.trim()];
- $("receiverMsg").innerHTML=receiverValues.every(v=>v)
-  ? (ok ? '<div class="status ok">اطلاعات گیرنده نیز همراه اطلاعات مسیر ذخیره شد.</div>' : '<div class="status bad">ذخیره اطلاعات گیرنده تأیید نشد.</div>')
-  : '<div class="status">اطلاعات گیرنده هنوز تکمیل نشده است.</div>';
+ // Persist the complete route snapshot, including the other contact and route fields.
+ const routeData=get("route");
+ let ok=true;
+ if(window.BarbargNative){
+  ok=window.BarbargNative.saveLocalRecord("route","current",JSON.stringify(routeData))===true;
+ }else{
+  try{localStorage.setItem("barbot_route",JSON.stringify(routeData));}
+  catch(e){ok=false;}
+ }
+ $(msg).innerHTML=ok
+  ? '<div class="status ok">✓ '+(editingSender?"اطلاعات فرستنده":"اطلاعات گیرنده")+' با موفقیت در حافظه دستگاه ذخیره شد.</div>'
+  : '<div class="status bad">ذخیره اطلاعات تأیید نشد؛ دوباره تلاش کنید.</div>';
+ if(ok){refreshCounts();check();}
  return ok;
 }
 function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.");return;}go("receiver");$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
