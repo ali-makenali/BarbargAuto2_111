@@ -35,7 +35,7 @@ class BarbargAutomationService : AccessibilityService() {
     private val clickedActions = mutableSetOf<String>()
     private val automationWatchdog = object : Runnable {
         override fun run() {
-            if (!prefs.getBoolean("automation_requested", false)) return
+            if (!prefs.getBoolean("automation_requested", false) && !prefs.getBoolean("login_only_requested", false)) return
             processCurrentScreen()
             handler.postDelayed(this, 900L)
         }
@@ -45,7 +45,7 @@ class BarbargAutomationService : AccessibilityService() {
 
     private fun startAutomationWatchdog() {
         handler.removeCallbacks(automationWatchdog)
-        if (prefs.getBoolean("automation_requested", false)) {
+        if (prefs.getBoolean("automation_requested", false) || prefs.getBoolean("login_only_requested", false)) {
             handler.postDelayed(automationWatchdog, 500L)
         }
     }
@@ -79,7 +79,7 @@ class BarbargAutomationService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.packageName?.toString() != TARGET_PACKAGE) return
-        if (!prefs.getBoolean("automation_requested", false)) return
+        if (!prefs.getBoolean("automation_requested", false) && !prefs.getBoolean("login_only_requested", false)) return
 
         val now = SystemClock.elapsedRealtime()
         if (now - lastScheduledAt < 450L) return
@@ -89,7 +89,7 @@ class BarbargAutomationService : AccessibilityService() {
     }
 
     private fun processCurrentScreen() {
-        if (!prefs.getBoolean("automation_requested", false)) return
+        if (!prefs.getBoolean("automation_requested", false) && !prefs.getBoolean("login_only_requested", false)) return
         val root = rootInActiveWindow ?: run {
             setStatus("صفحه اپ رسمی هنوز آماده خواندن نیست؛ منتظر صفحه بعدی هستم.", "waiting_screen", "")
             return
@@ -160,7 +160,13 @@ class BarbargAutomationService : AccessibilityService() {
             }
             if (!prefs.getBoolean("login_clicked", false) &&
                 clickAnyText(nodes, listOf("ورود", "ورود به سامانه", "ورود کاربران"))) {
-                prefs.edit().putBoolean("login_clicked", true).putString("stage", "login_submitted").apply()
+                val edit = prefs.edit().putBoolean("login_clicked", true)
+                    .putString("stage", "login_submitted")
+                if (prefs.getBoolean("login_only_requested", false)) {
+                    edit.putBoolean("login_only_requested", false)
+                        .putBoolean("automation_requested", false)
+                }
+                edit.apply()
                 setStatus("کد ملی، رمز راننده و جواب کپچا در کادرهای جداگانه وارد شد؛ دکمه ورود انتخاب شد.",
                     "login_submitted", screen)
                 return
@@ -176,6 +182,14 @@ class BarbargAutomationService : AccessibilityService() {
             "بارنامه حقیقی"
         )
         val hasRealUrbanBolOption = realUrbanBolLabels.any { containsPhrase(normalizedScreen, it) }
+
+        if (prefs.getBoolean("login_only_requested", false) && hasRealUrbanBolOption) {
+            prefs.edit().putBoolean("login_only_requested", false)
+                .putString("stage", "login_only_ready").apply()
+            setStatus("ورود رسمی انجام شد. برای صدور، درخواست کامل را از داشبورد ارسال کنید؛ اجرای فرم با payload خالی متوقف شد.",
+                "login_only_ready", screen)
+            return
+        }
 
         if (!prefs.getBoolean("target_clicked", false) && hasRealUrbanBolOption) {
             // The official app has used both word orders in different UI versions.
