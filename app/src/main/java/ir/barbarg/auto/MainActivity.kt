@@ -1,4 +1,5 @@
-// ...package ir.barbarg.auto
+package ir.barbarg.auto
+
 import android.Manifest
 import android.content.Context
 import android.content.ComponentName
