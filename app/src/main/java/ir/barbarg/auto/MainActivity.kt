@@ -1,4 +1,11 @@
-package ir.barbarg.auto
+private fun beginAutomation(payload: String, driverNationalCode: String) {
+    // ⬇️ این خط را اضافه کنید
+    android.util.Log.e("BarbargAuto",
+        "BEGIN_AUTOMATION payloadLength=${payload.length} payload=$payload")
+
+    automationPrefs.edit()
+        .putString("payload", payload)
+        // ...package ir.barbarg.auto
 
 import android.Manifest
 import android.content.Context
