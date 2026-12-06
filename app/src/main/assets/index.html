@@ -71,8 +71,8 @@ footer button{font-size:13px;padding:10px}
 <label>رتبه (در صورت وجود)</label><input id="d_rank">
 <button class="primary" onclick="saveDriver()">ذخیره راننده</button><div id="dmsg"></div><h3>فهرست رانندگان ذخیره‌شده</h3><div id="driverList"></div></div></section>
 
-<section id="sender" class="section"><div class="card"><h2>👤 اطلاعات فرستنده</h2><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>شماره موبایل</label><input id="s_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات فرستنده</button><div id="senderMsg"></div></div></section>
-<section id="receiver" class="section"><div class="card"><h2>👤 اطلاعات گیرنده</h2><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>شماره موبایل</label><input id="r_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات گیرنده</button><div id="receiverMsg"></div></div></section>
+<section id="sender" class="section"><div class="card"><h2>👤 اطلاعات فرستنده</h2><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>شماره موبایل</label><input id="s_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo('sender')">ذخیره اطلاعات فرستنده</button><div id="senderMsg"></div></div></section>
+<section id="receiver" class="section"><div class="card"><h2>👤 اطلاعات گیرنده</h2><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>شماره موبایل</label><input id="r_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo('receiver')">ذخیره اطلاعات گیرنده</button><div id="receiverMsg"></div></div></section>
 <section id="cargo" class="section"><div class="card"><h2>📦 مشخصات کالا</h2>
 <label>نام کالا</label><input id="c_name" placeholder="مثال: ماسه">
 <label>نوع بسته‌بندی</label><input id="c_pack" placeholder="مثال: فله">
@@ -211,21 +211,22 @@ function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
   refreshCounts();check();
 }
 function saveCargo(){save('cargo','cmsg')} function saveRoute(){save('route','rmsg')}
-function savePartyInfo(){
- const senderValues=[$("s_name").value.trim(),$("s_family").value.trim(),$("s_phone").value.trim()];
- if(senderValues.some(v=>!v)){
-  $("senderMsg").innerHTML='<div class="status bad">ذخیره نشد: نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.</div>';
+function savePartyInfo(role='sender'){
+ const senderValues=[$('s_name').value.trim(),$('s_family').value.trim(),$('s_phone').value.trim()];
+ const receiverValues=[$('r_name').value.trim(),$('r_family').value.trim(),$('r_phone').value.trim()];
+ const values=role==='receiver'?receiverValues:senderValues;
+ const label=role==='receiver'?'گیرنده':'فرستنده';
+ const message=role==='receiver'?'receiverMsg':'senderMsg';
+ if(values.some(v=>!v)){
+  $(message).innerHTML='<div class="status bad">ذخیره نشد: نام، نام خانوادگی و شماره موبایل '+label+' را کامل کنید.</div>';
   return false;
  }
- const ok=save("route","rmsg");
- $("senderMsg").innerHTML=ok
-  ? '<div class="status ok">✓ اطلاعات فرستنده در بانک اطلاعاتی دستگاه ذخیره شد.</div>'
-  : '<div class="status bad">ذخیره اطلاعات فرستنده ناموفق بود؛ دوباره تلاش کنید.</div>';
- const receiverValues=[$("r_name").value.trim(),$("r_family").value.trim(),$("r_phone").value.trim()];
- $("receiverMsg").innerHTML=receiverValues.every(v=>v)
-  ? (ok ? '<div class="status ok">اطلاعات گیرنده نیز همراه اطلاعات مسیر ذخیره شد.</div>' : '<div class="status bad">ذخیره اطلاعات گیرنده تأیید نشد.</div>')
-  : '<div class="status">اطلاعات گیرنده هنوز تکمیل نشده است.</div>';
- return ok;
+ // Persist the complete route record so both contacts survive page changes and app restarts.
+ const ok=save('route','rmsg');
+ $(message).innerHTML=ok
+  ? '<div class="status ok">✓ اطلاعات '+label+' در بانک اطلاعاتی دستگاه ذخیره شد.</div>'
+  : '<div class="status bad">ذخیره اطلاعات '+label+' ناموفق بود؛ دوباره تلاش کنید.</div>';
+ return !!ok;
 }
 function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.");return;}go("receiver");$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
 function showSenderStep(){$("senderStep").style.display="block";$("receiverStep").style.display="none";$("routeStep").style.display="none";}
