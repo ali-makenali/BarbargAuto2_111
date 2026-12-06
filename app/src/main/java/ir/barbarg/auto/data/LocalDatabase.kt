@@ -52,7 +52,7 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "barbarg_local
 
     @Synchronized
     fun put(type: String, key: String, payload: JSONObject): Boolean {
-        require(type in setOf("vehicle", "driver", "cargo", "route", "bol", "baseinfo"))
+        require(type in setOf("vehicle", "driver", "cargo", "route", "sender", "receiver", "bol", "baseinfo"))
         require(key.isNotBlank())
         val now = System.currentTimeMillis()
         val db = writableDatabase
@@ -72,7 +72,7 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "barbarg_local
 
     @Synchronized
     fun get(type: String, key: String): JSONObject? {
-        require(type in setOf("vehicle", "driver", "cargo", "route", "bol", "baseinfo"))
+        require(type in setOf("vehicle", "driver", "cargo", "route", "sender", "receiver", "bol", "baseinfo"))
         return readableDatabase.rawQuery(
             "SELECT payload FROM local_records WHERE record_type=? AND record_key=? LIMIT 1",
             arrayOf(type, key)
@@ -81,7 +81,7 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "barbarg_local
 
     @Synchronized
     fun all(type: String): JSONArray {
-        require(type in setOf("vehicle", "driver", "cargo", "route", "bol"))
+        require(type in setOf("vehicle", "driver", "cargo", "route", "sender", "receiver", "bol"))
         val result = JSONArray()
         readableDatabase.rawQuery(
             "SELECT record_key,payload,created_at,updated_at FROM local_records WHERE record_type=? ORDER BY updated_at DESC",
@@ -100,7 +100,7 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "barbarg_local
 
     @Synchronized
     fun delete(type: String, key: String): Boolean {
-        require(type in setOf("vehicle", "driver", "cargo", "route", "bol"))
+        require(type in setOf("vehicle", "driver", "cargo", "route", "sender", "receiver", "bol"))
         return writableDatabase.delete(
             "local_records", "record_type=? AND record_key=?", arrayOf(type, key)
         ) > 0
