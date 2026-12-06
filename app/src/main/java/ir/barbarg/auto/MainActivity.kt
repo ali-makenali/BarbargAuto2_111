@@ -309,6 +309,10 @@ class MainActivity : AppCompatActivity() {
             try { localDb.all(type).toString() } catch (_: Exception) { "[]" }
 
         @JavascriptInterface
+        fun getLocalRecord(type: String, key: String): String =
+            try { localDb.get(type, key)?.toString() ?: "{}" } catch (_: Exception) { "{}" }
+
+        @JavascriptInterface
         fun deleteLocalRecord(type: String, key: String): Boolean =
             try { localDb.delete(type, key) } catch (_: Exception) { false }
 
@@ -385,11 +389,15 @@ class MainActivity : AppCompatActivity() {
                     // prevents a stale/partial WebView payload from dropping contacts
                     // that were explicitly saved in the Sender/Receiver sections.
                     val savedRoute = localDb.get("route", "current") ?: JSONObject()
+                    val savedSender = localDb.get("sender", "current") ?: JSONObject()
+                    val savedReceiver = localDb.get("receiver", "current") ?: JSONObject()
                     fun firstValue(vararg keys: String): String {
-                        for (source in listOf(request, savedRoute)) {
+                        // Explicit party records are independent of route drafts.
+                        // Search every source and skip empty/default JSON values.
+                        for (source in listOf(request, savedSender, savedReceiver, savedRoute)) {
                             for (key in keys) {
                                 val value = source.optString(key).trim()
-                                if (value.isNotBlank() && value != "null") return value
+                                if (value.isNotBlank() && value != "null" && value != "undefined") return value
                             }
                         }
                         return ""
