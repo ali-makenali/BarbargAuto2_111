@@ -133,7 +133,7 @@ const fields={
 vehicle:['v_capacity','v_type','v_ins','v_active'],
 driver:['d_name','d_national','d_phone','d_job','d_rank'],
 cargo:['c_name','c_pack','c_weight','c_count','c_value','c_note','api_good_id','api_good_type','api_packing_id','api_insurance'],
-route:['bol_nature','s_type','s_name','s_family','s_national','s_phone','s_address','r_type','r_name','r_family','r_national','r_phone','r_address','rt_origin','rt_dest','rt_date','rt_time','rt_fare','rt_pre','rt_post']
+route:['s_type','s_name','s_family','s_phone','r_type','r_name','r_family','r_phone','rt_origin','rt_dest','rt_date','rt_time','rt_fare','rt_pre','rt_post']
 };
 function load(){
  for(const k in fields){
@@ -178,7 +178,7 @@ function refreshCounts(){
  });
 }
 function save(k,msg){
- const o={};fields[k].forEach(id=>o[id]=$(id).value.trim());
+ const o={};fields[k].forEach(id=>{const el=$(id);if(el)o[id]=el.value.trim();});
  const key=recordKey(k,o);
  if((k==='vehicle'||k==='driver')&&!key){$(msg).innerHTML='<div class="status bad">برای ذخیره، ظرفیت و نوع بارگیر یا کد ملی را وارد کنید.</div>';return;}
  let ok=true;
@@ -214,7 +214,7 @@ function savePartyInfo(){save("route","rmsg");$("senderMsg").innerHTML='<div cla
 function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.");return;}go("receiver");$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
 function showSenderStep(){$("senderStep").style.display="block";$("receiverStep").style.display="none";$("routeStep").style.display="none";}
 function showRouteStep(){if(!$("r_name").value.trim()||!$("r_family").value.trim()||!$("r_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل گیرنده را کامل کنید.");return;}go("route");$("senderStep").style.display="none";$("receiverStep").style.display="none";$("routeStep").style.display="block";}
-function get(k){const o={};fields[k].forEach(id=>o[id]=$(id).value.trim());return o}
+function get(k){const o={};fields[k].forEach(id=>{const el=$(id);if(el)o[id]=el.value.trim();});return o}
 function check(){
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route');
  const tests=[
