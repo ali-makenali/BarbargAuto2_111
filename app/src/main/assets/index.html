@@ -153,6 +153,16 @@ function load(){
        } else {
          o=JSON.parse(localStorage.getItem('barbot_'+k)||'{}');
        }
+       if(k==='route' && typeof window.BarbargNative.getLocalRecord==='function'){
+         const sender=JSON.parse(window.BarbargNative.getLocalRecord('sender','current')||'{}');
+         const receiver=JSON.parse(window.BarbargNative.getLocalRecord('receiver','current')||'{}');
+         o.s_name=o.s_name||sender.s_name||sender.SenderName||'';
+         o.s_family=o.s_family||sender.s_family||sender.SenderLastName||'';
+         o.s_phone=o.s_phone||sender.s_phone||sender.SenderMobile||'';
+         o.r_name=o.r_name||receiver.r_name||receiver.RecieverName||receiver.ReceiverName||'';
+         o.r_family=o.r_family||receiver.r_family||receiver.RecieverLastName||receiver.ReceiverLastName||'';
+         o.r_phone=o.r_phone||receiver.r_phone||receiver.RecieverMobile||receiver.ReceiverMobile||'';
+       }
      } else o=JSON.parse(localStorage.getItem('barbot_'+k)||'{}');
    } catch(e) { o=JSON.parse(localStorage.getItem('barbot_'+k)||'{}'); }
    fields[k].forEach(id=>{if(o[id]!==undefined)$(id).value=o[id]});
@@ -241,12 +251,20 @@ function savePartyInfo(){
  }
  // Persist the complete route snapshot, including the other contact and route fields.
  const routeData=get("route");
+ const partyRecord=editingSender
+  ? {s_name:values[0],s_family:values[1],s_phone:values[2],SenderName:values[0],SenderLastName:values[1],SenderMobile:values[2]}
+  : {r_name:values[0],r_family:values[1],r_phone:values[2],RecieverName:values[0],RecieverLastName:values[1],RecieverMobile:values[2]};
  let ok=true;
  if(window.BarbargNative){
-  ok=window.BarbargNative.saveLocalRecord("route","current",JSON.stringify(routeData))===true;
+  const partyType=editingSender?"sender":"receiver";
+  const partySaved=window.BarbargNative.saveLocalRecord(partyType,"current",JSON.stringify(partyRecord))===true;
+  const routeSaved=window.BarbargNative.saveLocalRecord("route","current",JSON.stringify(routeData))===true;
+  ok=partySaved&&routeSaved;
  }else{
-  try{localStorage.setItem("barbot_route",JSON.stringify(routeData));}
-  catch(e){ok=false;}
+  try{
+   localStorage.setItem("barbot_route",JSON.stringify(routeData));
+   localStorage.setItem("barbot_"+(editingSender?"sender":"receiver"),JSON.stringify(partyRecord));
+  }catch(e){ok=false;}
  }
  $(msg).innerHTML=ok
   ? '<div class="status ok">✓ '+(editingSender?"اطلاعات فرستنده":"اطلاعات گیرنده")+' با موفقیت در حافظه دستگاه ذخیره شد.</div>'
@@ -314,6 +332,19 @@ function renderHistory(){if(!window.BarbargNative)return;try{const rows=JSON.par
 window.onNativeResult=function(raw){try{const r=typeof raw==='string'?JSON.parse(raw):raw;apiStatus(r.success,r.message,r.traceCode);renderHistory();if(r.success&&r.message.indexOf('شروع حمل')>=0){if(window.bolTrackTimer)clearInterval(window.bolTrackTimer);window.bolTrackTimer=setInterval(()=>{if(window.BarbargNative)window.BarbargNative.sendTrack()},60000);}if(r.success&&r.message.indexOf('پایان حمل')>=0&&window.bolTrackTimer){clearInterval(window.bolTrackTimer);window.bolTrackTimer=null;}}catch(e){apiStatus(false,'پاسخ برنامه قابل خواندن نیست');}};
 function issueRealBol(){
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route'),num=x=>Number(String(x||'').replace(/,/g,'').trim());
+ // Recover contacts from independent durable records as a final source of truth.
+ if(window.BarbargNative&&typeof window.BarbargNative.getLocalRecord==='function'){
+  try{
+   const sender=JSON.parse(window.BarbargNative.getLocalRecord('sender','current')||'{}');
+   const receiver=JSON.parse(window.BarbargNative.getLocalRecord('receiver','current')||'{}');
+   r.s_name=r.s_name||sender.s_name||sender.SenderName||'';
+   r.s_family=r.s_family||sender.s_family||sender.SenderLastName||'';
+   r.s_phone=r.s_phone||sender.s_phone||sender.SenderMobile||'';
+   r.r_name=r.r_name||receiver.r_name||receiver.RecieverName||receiver.ReceiverName||'';
+   r.r_family=r.r_family||receiver.r_family||receiver.RecieverLastName||receiver.ReceiverLastName||'';
+   r.r_phone=r.r_phone||receiver.r_phone||receiver.RecieverMobile||receiver.ReceiverMobile||'';
+  }catch(e){}
+ }
  // Sender/receiver data must be present in the exact route object passed to Android.
  const partyRequired=[
   ['نام فرستنده',r.s_name],['نام خانوادگی فرستنده',r.s_family],['شماره همراه فرستنده',r.s_phone],
