@@ -493,12 +493,27 @@ class BarbargAutomationService : AccessibilityService() {
             .replace('٩', '9')
             .filter(Char::isDigit)
 
-        val firstName = if (isSender) payload.optString("SenderName").trim()
-            else payload.optString("RecieverName").trim()
-        val lastName = if (isSender) payload.optString("SenderLastName").trim()
-            else payload.optString("RecieverLastName").trim()
-        val rawMobile = if (isSender) payload.optString("SenderMobile").trim()
-            else payload.optString("RecieverMobile").trim()
+        // Accept both the official BOL property names and the dashboard's
+        // persisted route-field IDs. Older saved drafts may contain either shape.
+        fun firstNonBlank(vararg keys: String): String =
+            keys.asSequence().map { payload.optString(it).trim() }
+                .firstOrNull { it.isNotBlank() }.orEmpty()
+
+        val firstName = if (isSender) {
+            firstNonBlank("SenderName", "senderName", "sender_name", "s_name")
+        } else {
+            firstNonBlank("RecieverName", "ReceiverName", "receiverName", "receiver_name", "r_name")
+        }
+        val lastName = if (isSender) {
+            firstNonBlank("SenderLastName", "senderLastName", "sender_last_name", "s_family")
+        } else {
+            firstNonBlank("RecieverLastName", "ReceiverLastName", "receiverLastName", "receiver_last_name", "r_family")
+        }
+        val rawMobile = if (isSender) {
+            firstNonBlank("SenderMobile", "senderMobile", "sender_mobile", "s_phone")
+        } else {
+            firstNonBlank("RecieverMobile", "ReceiverMobile", "receiverMobile", "receiver_mobile", "r_phone")
+        }
 
         var mobile = digitsOnly(rawMobile)
         if (mobile.startsWith("0098")) mobile = "0" + mobile.drop(4)
@@ -508,8 +523,12 @@ class BarbargAutomationService : AccessibilityService() {
         if (firstName.isBlank() || lastName.isBlank() || !mobile.matches(Regex("09\\d{9}"))) {
             prefs.edit().putString(
                 "party_fill_error",
-                if (firstName.isBlank() || lastName.isBlank()) "اطلاعات نام یا نام خانوادگی در فرم باربرگ ذخیره نشده است."
-                else "شماره همراه باید ۱۱ رقم و با 09 شروع شود؛ شماره ذخیره‌شده معتبر نیست."
+                when {
+                    firstName.isBlank() && lastName.isBlank() -> "نام و نام خانوادگی فرستنده در اطلاعات ارسالی وجود ندارد؛ بخش اطلاعات فرستنده را ذخیره کنید."
+                    firstName.isBlank() -> "نام فرستنده در اطلاعات ارسالی خالی است؛ مقدار فیلد نام (s_name) را ذخیره کنید."
+                    lastName.isBlank() -> "نام خانوادگی فرستنده در اطلاعات ارسالی خالی است؛ مقدار فیلد نام خانوادگی (s_family) را ذخیره کنید."
+                    else -> "شماره همراه باید ۱۱ رقم و با 09 شروع شود؛ شماره ذخیره‌شده معتبر نیست."
+                }
             ).apply()
             return false
         }
