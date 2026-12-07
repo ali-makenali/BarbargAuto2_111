@@ -44,7 +44,7 @@ footer button{font-size:13px;padding:10px}
 <button class="tab active" data-s="home">🏠 خانه</button>
 <button class="tab" data-s="driver">👤 راننده</button>
 <button class="tab" data-s="sender">👤 فرستنده</button><button class="tab" data-s="receiver">👤 گیرنده</button>
-<button class="tab" data-s="cargo">📦 بار</button><button class="tab" data-s="route">📍 مسیر</button><button class="tab" data-s="issue">🧾 صدور باربرگ</button>
+<button class="tab" data-s="cargo">📦 بار</button><button class="tab" data-s="route">📍 مسیر</button><button class="tab" data-s="issue">🧾 صدور باربرگ</button><button class="tab" data-s="assistant">🤖 دستیار</button>
 </div>
 
 <section id="home" class="section active">
@@ -91,6 +91,22 @@ footer button{font-size:13px;padding:10px}
 <label>پس‌کرایه (ریال)</label><input id="rt_post" inputmode="numeric">
 <button class="primary" onclick="saveRoute()">ذخیره مشخصات مسیر</button><div id="rmsg"></div>
 </div></div></section>
+<section id="assistant" class="section">
+<div class="card">
+<h2>🤖 دستیار هوشمند باربرگ</h2>
+<p class="small">اطلاعات بار را به زبان ساده بنویس تا دستیار آن را دسته‌بندی کند، موارد ناقص را نشان دهد و پیش‌نویس پیشنهاد کند.</p>
+<div class="status note">رمز عبور، کد ملی، رمز یک‌بارمصرف یا کلیدهای محرمانه را در گفت‌وگو ننویس. دستیار فقط تحلیل و پیشنهاد می‌دهد و هیچ بارنامه‌ای را صادر نمی‌کند.</div>
+<label>درخواست یا اطلاعات حمل</label>
+<textarea id="assistantInput" maxlength="1200" placeholder="مثلاً: یک محموله ماسه به وزن ۲۰ تن از تهران به کرج دارم؛ اطلاعات فرستنده و گیرنده را بعداً وارد می‌کنم."></textarea>
+<div class="grid">
+<button class="primary" id="assistantAskBtn" onclick="askAssistant()">تحلیل اطلاعات</button>
+<button class="secondary" id="assistantReportBtn" onclick="loadAssistantReport()">گزارش ۲۴ ساعت اخیر</button>
+</div>
+<div id="assistantStatus" class="status note">دستیار آماده است.</div>
+<div id="assistantOutput"></div>
+</div>
+</section>
+
 <section id="issue" class="section"><div class="card"><h2>🧾 صدور باربرگ واقعی</h2><p class="small">ورود به سامانه از صفحه رسمی باربرگ انجام می‌شود. اتصال خودکار فرم صدور پس از ورود هنوز تکمیل نشده است.</p><div class="status note">نوع و مشخصات فرستنده و گیرنده را به‌ترتیب در بخش «اطلاعات بارنامه حقیقی» تکمیل کنید.</div><div class="row"><div><label>شهر بارگیری</label><select id="api_origin_city"><option value="">انتخاب کنید</option></select></div><div><label>شهر تخلیه</label><select id="api_dest_city"><option value="">انتخاب کنید</option></select></div></div><div id="baseInfoStatus" class="status note" style="display:none">در حال دریافت خودکار اطلاعات مرجع…</div><div class="grid"><button class="primary" onclick="issueRealBol()">ارسال درخواست صدور</button><button class="secondary" onclick="startRealTransport()">شروع حمل</button><button class="secondary" onclick="trackRealTransport()">ثبت موقعیت GPS</button></div><label>شماره رسید تحویل برای پایان حمل</label><input id="end_receipt_no" inputmode="numeric"><button class="danger" onclick="endRealTransport()">ثبت پایان حمل</button><div id="automationStatus" class="status note">تکمیل خودکار: هنوز اجرا نشده است.</div><div id="apiStatus" class="status note">هنوز درخواستی ارسال نشده است.</div><div id="traceCode" class="item">کد رهگیری: —</div></div></section>
 </main>
 
@@ -336,6 +352,68 @@ function connectUtcms(){if(!window.BarbargNative){apiStatus(false,'پل ارتب
 function refreshBaseInfo(){if(!window.BarbargNative){apiStatus(false,'پل ارتباطی بومی فعال نیست');return;}const status=$('baseInfoStatus');if(status){status.style.display='block';status.textContent='در حال دریافت فهرست‌های مرجع…';}['goodTypes','loadingTypes','packingTypes','goods','provinceCities'].forEach(k=>window.BarbargNative.loadBaseInfo(k));}
 function renderHistory(){if(!window.BarbargNative)return;try{const rows=JSON.parse(window.BarbargNative.getBolHistory()||'[]'),host=$('dashboardHistory');if(!host)return;const latest=rows.find(x=>x.status==='ISSUED');if(latest){$('dashboardTrace').textContent=latest.traceCode;$('traceCode').textContent='کد رهگیری: '+latest.traceCode;}host.innerHTML='<div class="status ok">صدور موفق: '+rows.filter(x=>x.status==='ISSUED').length+'</div><div class="status bad">درخواست ناموفق: '+rows.filter(x=>x.status==='FAILED').length+'</div>';rows.slice(0,10).forEach(x=>{const el=document.createElement('div');el.className='item';el.textContent=(x.status==='ISSUED'?'موفق':'ناموفق')+' | '+(x.traceCode.startsWith('FAILED-')?'بدون کد رهگیری':x.traceCode)+' | '+new Date(x.createdAt).toLocaleString('fa-IR');host.appendChild(el);});}catch(e){}}
 window.onNativeResult=function(raw){try{const r=typeof raw==='string'?JSON.parse(raw):raw;apiStatus(r.success,r.message,r.traceCode);renderHistory();if(r.success&&r.message.indexOf('شروع حمل')>=0){if(window.bolTrackTimer)clearInterval(window.bolTrackTimer);window.bolTrackTimer=setInterval(()=>{if(window.BarbargNative)window.BarbargNative.sendTrack()},60000);}if(r.success&&r.message.indexOf('پایان حمل')>=0&&window.bolTrackTimer){clearInterval(window.bolTrackTimer);window.bolTrackTimer=null;}}catch(e){apiStatus(false,'پاسخ برنامه قابل خواندن نیست');}};
+function assistantStatus(text,kind='note'){
+ const el=$('assistantStatus');if(!el)return;
+ el.className='status '+kind;el.textContent=text;
+}
+function assistantCard(title,body){
+ const box=document.createElement('div');box.className='item';
+ const heading=document.createElement('b');heading.textContent=title;
+ const value=document.createElement('div');value.style.whiteSpace='pre-wrap';value.textContent=body;
+ box.appendChild(heading);box.appendChild(value);$('assistantOutput').appendChild(box);
+}
+function askAssistant(){
+ const message=$('assistantInput').value.trim();
+ if(!message){assistantStatus('ابتدا پیام یا اطلاعات حمل را بنویس.','bad');return;}
+ if(!window.BarbargNative||typeof window.BarbargNative.askAssistant!=='function'){
+  assistantStatus('پل ارتباطی بومی در دسترس نیست.','bad');return;
+ }
+ $('assistantOutput').textContent='';
+ $('assistantAskBtn').disabled=true;
+ assistantStatus('در حال تحلیل پیام…');
+ window.BarbargNative.askAssistant(message);
+}
+function loadAssistantReport(){
+ if(!window.BarbargNative||typeof window.BarbargNative.loadAssistantReport!=='function'){
+  assistantStatus('پل ارتباطی بومی در دسترس نیست.','bad');return;
+ }
+ $('assistantOutput').textContent='';
+ $('assistantReportBtn').disabled=true;
+ assistantStatus('در حال محاسبه گزارش از سوابق ثبت‌شده…');
+ window.BarbargNative.loadAssistantReport();
+}
+window.onAssistantResult=function(raw){
+ try{
+  const result=typeof raw==='string'?JSON.parse(raw):raw;
+  $('assistantAskBtn').disabled=false;$('assistantReportBtn').disabled=false;
+  if(!result.success){
+   assistantStatus(String(result.data||'عملیات دستیار ناموفق بود.'),'bad');return;
+  }
+  const data=JSON.parse(result.data||'{}');
+  $('assistantOutput').textContent='';
+  if(data.action==='report_24h'){
+   assistantStatus('گزارش از سوابق خود این حساب در ۲۴ ساعت اخیر محاسبه شد.','ok');
+   assistantCard('کل درخواست‌ها',String(data.total??0));
+   assistantCard('وضعیت‌ها',JSON.stringify(data.counts||{},null,2));
+   assistantCard('نرخ موفقیت',String(data.success_rate??0)+'٪');
+   const errors=(data.common_errors||[]).map(x=>x.label+' — '+x.count).join('\n')||'خطای پرتکراری ثبت نشده است.';
+   assistantCard('خطاهای پرتکرار',errors);
+   return;
+  }
+  const analysis=data.analysis||data;
+  assistantStatus('تحلیل انجام شد؛ هنوز هیچ اطلاعاتی ذخیره یا صادر نشده است.','ok');
+  assistantCard('پاسخ دستیار',String(analysis.reply||''));
+  const extracted=analysis.extracted||{};
+  const extractedLines=Object.entries(extracted).filter(x=>x[1]!==null&&x[1]!=='' ).map(x=>x[0]+': '+x[1]).join('\n')||'اطلاعات قابل استخراجی پیدا نشد.';
+  assistantCard('اطلاعات شناسایی‌شده',extractedLines);
+  assistantCard('موارد ناقص',(analysis.missing_fields||[]).join('، ')||'مورد ناقصی گزارش نشد.');
+  assistantCard('مرحله پیشنهادی',String(analysis.next_action||'none')+' | نیازمند تأیید: بله');
+ }catch(e){
+  $('assistantAskBtn').disabled=false;$('assistantReportBtn').disabled=false;
+  assistantStatus('پاسخ دستیار قابل پردازش نبود.','bad');
+ }
+};
+
 function issueRealBol(){
  const v=get('vehicle'),d=get('driver'),c=get('cargo'),r=get('route'),num=x=>Number(String(x||'').replace(/,/g,'').trim());
  // Recover contacts from independent durable records as a final source of truth.

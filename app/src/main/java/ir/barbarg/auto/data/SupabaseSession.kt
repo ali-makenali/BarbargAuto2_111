@@ -48,6 +48,21 @@ class SupabaseSession(private val context: Context) {
         } catch (_: Exception) { null }
     }
 
+    suspend fun askAssistant(message: String): JSONObject = withContext(Dispatchers.IO) {
+        val clean = message.trim()
+        require(clean.isNotEmpty()) { "پیام دستیار خالی است." }
+        require(clean.length <= 1200) { "پیام دستیار حداکثر ۱۲۰۰ نویسه باشد." }
+        val token = validAccessToken() ?: throw IllegalStateException("نشست امن برنامه برقرار نشد.")
+        request("$base/functions/v1/barbarg-assistant", "POST",
+            JSONObject().put("action", "interpret").put("message", clean), token)
+    }
+
+    suspend fun loadAssistantReport(): JSONObject = withContext(Dispatchers.IO) {
+        val token = validAccessToken() ?: throw IllegalStateException("نشست امن برنامه برقرار نشد.")
+        request("$base/functions/v1/barbarg-assistant", "POST",
+            JSONObject().put("action", "report_24h"), token)
+    }
+
     suspend fun loadBaseInfo(kind: String): String = withContext(Dispatchers.IO) {
         val allowed = setOf("goodTypes", "loadingTypes", "packingTypes", "goods", "provinceCities")
         require(kind in allowed) { "نوع فهرست پشتیبانی نمی‌شود." }

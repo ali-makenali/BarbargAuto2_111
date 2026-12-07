@@ -390,6 +390,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun askAssistant(message: String) {
+            lifecycleScope.launch {
+                try {
+                    val result = supabaseSession.askAssistant(message)
+                    notifyAssistant(true, result.toString())
+                } catch (e: Exception) {
+                    notifyAssistant(false, e.message ?: "ارتباط با دستیار هوشمند ناموفق بود.")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun loadAssistantReport() {
+            lifecycleScope.launch {
+                try {
+                    val result = supabaseSession.loadAssistantReport()
+                    notifyAssistant(true, result.toString())
+                } catch (e: Exception) {
+                    notifyAssistant(false, e.message ?: "دریافت گزارش ناموفق بود.")
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun issueBol(json: String) {
             runOnUiThread {
                 try {
@@ -574,6 +598,18 @@ class MainActivity : AppCompatActivity() {
         .put("GPSSpeed", (location.speed * 3.6f).toInt())
         .put("GPSMaxSpeed", 0)
         .put("GPSTotalTraveledDistance", 0)
+
+    private fun notifyAssistant(success: Boolean, data: String) {
+        val payload = JSONObject()
+            .put("success", success)
+            .put("data", data)
+        dashboard?.post {
+            dashboard?.evaluateJavascript(
+                "window.onAssistantResult && window.onAssistantResult(" + JSONObject.quote(payload.toString()) + ")",
+                null
+            )
+        }
+    }
 
     private fun notifyBaseInfo(kind: String, success: Boolean, data: String) {
         val payload = JSONObject().put("kind", kind).put("success", success).put("data", data)
