@@ -71,8 +71,8 @@ footer button{font-size:13px;padding:10px}
 <label>رتبه (در صورت وجود)</label><input id="d_rank">
 <button class="primary" onclick="saveDriver()">ذخیره راننده</button><div id="dmsg"></div><h3>فهرست رانندگان ذخیره‌شده</h3><div id="driverList"></div></div></section>
 
-<section id="sender" class="section"><div class="card"><h2>👤 اطلاعات فرستنده</h2><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>شماره موبایل</label><input id="s_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات فرستنده</button><div id="senderMsg"></div></div></section>
-<section id="receiver" class="section"><div class="card"><h2>👤 اطلاعات گیرنده</h2><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>شماره موبایل</label><input id="r_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo()">ذخیره اطلاعات گیرنده</button><div id="receiverMsg"></div></div></section>
+<section id="sender" class="section"><div class="card"><h2>👤 اطلاعات فرستنده</h2><label>نام</label><input id="s_name"><label>نام خانوادگی</label><input id="s_family"><label>شماره موبایل</label><input id="s_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo('sender')">ذخیره اطلاعات فرستنده</button><div id="senderMsg"></div></div></section>
+<section id="receiver" class="section"><div class="card"><h2>👤 اطلاعات گیرنده</h2><label>نام</label><input id="r_name"><label>نام خانوادگی</label><input id="r_family"><label>شماره موبایل</label><input id="r_phone" inputmode="tel"><button class="primary" onclick="savePartyInfo('receiver')">ذخیره اطلاعات گیرنده</button><div id="receiverMsg"></div></div></section>
 <section id="cargo" class="section"><div class="card"><h2>📦 مشخصات کالا</h2>
 <label>نام کالا</label><input id="c_name" placeholder="مثال: ماسه">
 <label>نوع بسته‌بندی</label><input id="c_pack" placeholder="مثال: فله">
@@ -234,45 +234,51 @@ function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
   refreshCounts();check();
 }
 function saveCargo(){save('cargo','cmsg')} function saveRoute(){save('route','rmsg')}
-function savePartyInfo(){
- // Save only the contact section the user is currently editing. Both contacts
- // remain in the same "current" route record so one save cannot erase the other.
- const editingSender=$("sender").classList.contains("active");
- const ids=editingSender?["s_name","s_family","s_phone"]:["r_name","r_family","r_phone"];
- const msg=editingSender?"senderMsg":"receiverMsg";
- const labels=editingSender
-  ? ["نام فرستنده","نام خانوادگی فرستنده","شماره همراه فرستنده"]
-  : ["نام گیرنده","نام خانوادگی گیرنده","شماره همراه گیرنده"];
- const values=ids.map(id=>$(id).value.trim());
- const missing=values.map((v,i)=>v?null:labels[i]).filter(Boolean);
- if(missing.length){
-  $(msg).innerHTML='<div class="status bad">ذخیره نشد؛ این موارد را تکمیل کنید: '+missing.join("، ")+'</div>';
-  return false;
+function savePartyInfo(party){
+  // The caller identifies the form explicitly; do not infer it from tab CSS state.
+  const editingSender=party==='sender';
+  if(!editingSender&&party!=='receiver') return false;
+  const ids=editingSender?["s_name","s_family","s_phone"]:["r_name","r_family","r_phone"];
+  const msg=editingSender?"senderMsg":"receiverMsg";
+  const labels=editingSender
+   ? ["نام فرستنده","نام خانوادگی فرستنده","شماره همراه فرستنده"]
+   : ["نام گیرنده","نام خانوادگی گیرنده","شماره همراه گیرنده"];
+  const values=ids.map(id=>$(id).value.trim());
+  const missing=values.map((v,i)=>v?null:labels[i]).filter(Boolean);
+  if(missing.length){
+   $(msg).innerHTML='<div class="status bad">ذخیره نشد؛ این موارد را تکمیل کنید: '+missing.join("، ")+'</div>';
+   return false;
+  }
+  const routeData=get("route");
+  ids.forEach((id,i)=>routeData[id]=values[i]);
+  const partyRecord=editingSender
+   ? {s_name:values[0],s_family:values[1],s_phone:values[2],SenderName:values[0],SenderLastName:values[1],SenderMobile:values[2]}
+   : {r_name:values[0],r_family:values[1],r_phone:values[2],RecieverName:values[0],RecieverLastName:values[1],RecieverMobile:values[2]};
+  let ok=true;
+  if(window.BarbargNative){
+   const partyType=editingSender?"sender":"receiver";
+   const partySaved=window.BarbargNative.saveLocalRecord(partyType,"current",JSON.stringify(partyRecord))===true;
+   const routeSaved=window.BarbargNative.saveLocalRecord("route","current",JSON.stringify(routeData))===true;
+   let verified=false;
+   try{
+    const stored=JSON.parse(window.BarbargNative.getLocalRecord(partyType,"current")||"{}");
+    const keys=editingSender?["s_name","s_family","s_phone"]:["r_name","r_family","r_phone"];
+    verified=keys.every((key,i)=>String(stored[key]||"").trim()===values[i]);
+   }catch(e){}
+   ok=partySaved&&routeSaved&&verified;
+  }else{
+   try{
+    localStorage.setItem("barbot_route",JSON.stringify(routeData));
+    localStorage.setItem("barbot_"+(editingSender?"sender":"receiver"),JSON.stringify(partyRecord));
+   }catch(e){ok=false;}
+  }
+  $(msg).innerHTML=ok
+   ? '<div class="status ok">✓ '+(editingSender?"اطلاعات فرستنده":"اطلاعات گیرنده")+' ذخیره و بازخوانی شد.</div>'
+   : '<div class="status bad">ذخیره یا بازخوانی اطلاعات ناموفق بود؛ دوباره تلاش کنید.</div>';
+  if(ok){refreshCounts();check();}
+  return ok;
  }
- // Persist the complete route snapshot, including the other contact and route fields.
- const routeData=get("route");
- const partyRecord=editingSender
-  ? {s_name:values[0],s_family:values[1],s_phone:values[2],SenderName:values[0],SenderLastName:values[1],SenderMobile:values[2]}
-  : {r_name:values[0],r_family:values[1],r_phone:values[2],RecieverName:values[0],RecieverLastName:values[1],RecieverMobile:values[2]};
- let ok=true;
- if(window.BarbargNative){
-  const partyType=editingSender?"sender":"receiver";
-  const partySaved=window.BarbargNative.saveLocalRecord(partyType,"current",JSON.stringify(partyRecord))===true;
-  const routeSaved=window.BarbargNative.saveLocalRecord("route","current",JSON.stringify(routeData))===true;
-  ok=partySaved&&routeSaved;
- }else{
-  try{
-   localStorage.setItem("barbot_route",JSON.stringify(routeData));
-   localStorage.setItem("barbot_"+(editingSender?"sender":"receiver"),JSON.stringify(partyRecord));
-  }catch(e){ok=false;}
- }
- $(msg).innerHTML=ok
-  ? '<div class="status ok">✓ '+(editingSender?"اطلاعات فرستنده":"اطلاعات گیرنده")+' با موفقیت در حافظه دستگاه ذخیره شد.</div>'
-  : '<div class="status bad">ذخیره اطلاعات تأیید نشد؛ دوباره تلاش کنید.</div>';
- if(ok){refreshCounts();check();}
- return ok;
-}
-function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.");return;}go("receiver");$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
+ function showReceiverStep(){if(!$("s_name").value.trim()||!$("s_family").value.trim()||!$("s_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل فرستنده را کامل کنید.");return;}go("receiver");$("senderStep").style.display="none";$("receiverStep").style.display="block";$("routeStep").style.display="none";}
 function showSenderStep(){$("senderStep").style.display="block";$("receiverStep").style.display="none";$("routeStep").style.display="none";}
 function showRouteStep(){if(!$("r_name").value.trim()||!$("r_family").value.trim()||!$("r_phone").value.trim()){alert("نام، نام خانوادگی و شماره موبایل گیرنده را کامل کنید.");return;}go("route");$("senderStep").style.display="none";$("receiverStep").style.display="none";$("routeStep").style.display="block";}
 function get(k){const o={};fields[k].forEach(id=>{const el=$(id);if(el)o[id]=el.value.trim();});return o}
