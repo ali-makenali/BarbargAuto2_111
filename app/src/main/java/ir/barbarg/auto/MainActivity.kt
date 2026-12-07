@@ -29,6 +29,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import ir.barbarg.auto.data.LocalDatabase
+import ir.barbarg.auto.data.PartyContactResolver
 import ir.barbarg.auto.data.SupabaseSession
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -305,14 +306,7 @@ class MainActivity : AppCompatActivity() {
         fun saveLocalRecord(type: String, key: String, json: String): Boolean {
             return try {
                 val record = JSONObject(json)
-                // ⬇️ [DEBUG] لاگ جدید — ورودی
-                Log.e("BarbargAuto",
-                    "SAVE_LOCAL_RECORD type=$type key=$key json=${json.take(400)}")
-                val saved = localDb.put(type, key, record)
-                // ⬇️ [DEBUG] لاگ جدید — نتیجه
-                Log.e("BarbargAuto",
-                    "SAVE_LOCAL_RECORD_RESULT type=$type key=$key saved=$saved")
-                saved
+                localDb.put(type, key, record)
             } catch (_: Exception) { false }
         }
 
@@ -406,26 +400,38 @@ class MainActivity : AppCompatActivity() {
                     val savedRoute = localDb.get("route", "current") ?: JSONObject()
                     val savedSender = localDb.get("sender", "current") ?: JSONObject()
                     val savedReceiver = localDb.get("receiver", "current") ?: JSONObject()
-                    fun firstValue(vararg keys: String): String {
-                        // Explicit party records are independent of route drafts.
-                        // Search every source and skip empty/default JSON values.
-                        for (source in listOf(request, savedSender, savedReceiver, savedRoute)) {
-                            for (key in keys) {
-                                val value = source.optString(key).trim()
-                                if (value.isNotBlank() && value != "null" && value != "undefined") return value
-                            }
+
+                    fun JSONObject.toFieldMap(): Map<String, String> {
+                        val result = mutableMapOf<String, String>()
+                        val iterator = keys()
+                        while (iterator.hasNext()) {
+                            val key = iterator.next()
+                            result[key] = optString(key).trim()
                         }
-                        return ""
+                        return result
                     }
 
-                    // Normalize dashboard IDs, older drafts and saved route fields
-                    // into the canonical properties consumed by AccessibilityService.
-                    request.put("SenderName", firstValue("SenderName", "senderName", "sender_name", "senderFirstName", "sender_first_name", "s_name"))
-                    request.put("SenderLastName", firstValue("SenderLastName", "senderLastName", "sender_last_name", "senderFamily", "sender_family", "s_family"))
-                    request.put("SenderMobile", firstValue("SenderMobile", "senderMobile", "sender_mobile", "senderPhone", "sender_phone", "s_phone"))
-                    request.put("RecieverName", firstValue("RecieverName", "ReceiverName", "receiverName", "receiver_name", "receiverFirstName", "receiver_first_name", "r_name"))
-                    request.put("RecieverLastName", firstValue("RecieverLastName", "ReceiverLastName", "receiverLastName", "receiver_last_name", "receiverFamily", "receiver_family", "r_family"))
-                    request.put("RecieverMobile", firstValue("RecieverMobile", "ReceiverMobile", "receiverMobile", "receiver_mobile", "receiverPhone", "receiver_phone", "r_phone"))
+                    // Resolve each party independently. Live form values win; if a WebView
+                    // payload omitted a field, recover it from that party's durable record,
+                    // then from the legacy route snapshot used by older app builds.
+                    val sender = PartyContactResolver.resolve(
+                        isSender = true,
+                        request = request.toFieldMap(),
+                        savedParty = savedSender.toFieldMap(),
+                        legacyRoute = savedRoute.toFieldMap()
+                    )
+                    val receiver = PartyContactResolver.resolve(
+                        isSender = false,
+                        request = request.toFieldMap(),
+                        savedParty = savedReceiver.toFieldMap(),
+                        legacyRoute = savedRoute.toFieldMap()
+                    )
+                    request.put("SenderName", sender.firstName)
+                    request.put("SenderLastName", sender.lastName)
+                    request.put("SenderMobile", sender.mobile)
+                    request.put("RecieverName", receiver.firstName)
+                    request.put("RecieverLastName", receiver.lastName)
+                    request.put("RecieverMobile", receiver.mobile)
 
                     val nationalCode = request.optString("DriverNationalCode").trim()
                     if (!nationalCode.matches(Regex("\\d{10}"))) {
@@ -447,10 +453,7 @@ class MainActivity : AppCompatActivity() {
                         return@runOnUiThread
                     }
 
-                    // ⬇️ [DEBUG] لاگ جدید
-                    Log.e("BarbargAuto",
-                        "ISSUE_BOL_READY nationalCode=$nationalCode payload=${request.toString()}")
-
+                    Log.i("BarbargAuto", "ISSUE_BOL_READY senderComplete=${sender.isComplete} receiverComplete=${receiver.isComplete}")
                     beginAutomation(request.toString(), nationalCode)
                 } catch (e: Exception) {
                     notifyPage(false, "خواندن اطلاعات درخواست صدور ناموفق بود: " + (e.message ?: "خطای نامشخص"))
