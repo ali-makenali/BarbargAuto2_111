@@ -635,7 +635,6 @@ android.util.Log.i("BarbargAutoService",
                 return false
             }
         }
-
         fun writeAndVerify(field: AccessibilityNodeInfo, expected: String): Boolean {
     val args = Bundle().apply {
         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expected)
