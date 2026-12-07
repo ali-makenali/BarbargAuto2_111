@@ -112,8 +112,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun beginAutomation(payload: String, driverNationalCode: String) {
         // ⬇️ [DEBUG] لاگ جدید
-        Log.e("BarbargAuto",
-            "BEGIN_AUTOMATION payloadLength=${payload.length} payload=$payload")
+        Log.i("BarbargAuto",
+            "BEGIN_AUTOMATION payloadLength=${payload.length}; personal payload omitted")
 
         automationPrefs.edit()
             .putString("payload", payload)
