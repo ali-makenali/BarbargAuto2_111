@@ -636,9 +636,24 @@ android.util.Log.i("BarbargAutoService",
             }
         }
 
-        val requiredValues = listOf(firstName, lastName, mobile)
-        val results = requiredValues.mapIndexed { index, value ->
-            writeAndVerify(candidates[index], value)
+        fun writeAndVerify(field: AccessibilityNodeInfo, expected: String): Boolean {
+    val args = Bundle().apply {
+        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expected)
+    }
+    field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+    var applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    if (!applied) {
+        field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        applied = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+    if (!applied) return false
+
+    Thread.sleep(150)
+    field.refresh()
+    val actual = field.text?.toString()?.trim().orEmpty()
+    android.util.Log.i("BarbargAutoService", "VERIFY expected=$expected actual=$actual")
+    return normalize(actual) == normalize(expected)(value)
         }
         if (results.any { !it }) {
             prefs.edit().putString(
