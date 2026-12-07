@@ -541,9 +541,13 @@ android.util.Log.i("BarbargAutoService",
             prefs.edit().putString(
                 "party_fill_error",
                 when {
-                    firstName.isBlank() && lastName.isBlank() -> "نام و نام خانوادگی فرستنده در اطلاعات ارسالی وجود ندارد؛ بخش اطلاعات فرستنده را ذخیره کنید."
-                    firstName.isBlank() -> "نام فرستنده در اطلاعات ارسالی خالی است؛ مقدار فیلد نام (s_name) را ذخیره کنید."
-                    lastName.isBlank() -> "نام خانوادگی فرستنده در اطلاعات ارسالی خالی است؛ مقدار فیلد نام خانوادگی (s_family) را ذخیره کنید."
+                    firstName.isBlank() && lastName.isBlank() ->
+                        "نام و نام خانوادگی " + (if (isSender) "فرستنده" else "گیرنده") +
+                            " در اطلاعات ارسالی وجود ندارد؛ اطلاعات همان شخص را در داشبورد ذخیره کنید."
+                    firstName.isBlank() ->
+                        "نام " + (if (isSender) "فرستنده" else "گیرنده") + " در اطلاعات ارسالی خالی است."
+                    lastName.isBlank() ->
+                        "نام خانوادگی " + (if (isSender) "فرستنده" else "گیرنده") + " در اطلاعات ارسالی خالی است."
                     else -> "شماره همراه باید ۱۱ رقم و با 09 شروع شود؛ شماره ذخیره‌شده معتبر نیست."
                 }
             ).apply()
@@ -605,11 +609,28 @@ android.util.Log.i("BarbargAutoService",
                         }
                     )
                 }
-                field.refresh()
-                val actual = normalize(field.text?.toString()?.trim().orEmpty())
-                // Some WebView-backed controls accept SET_TEXT but do not expose
-                // their current value through AccessibilityNodeInfo.text.
-                return if (actual.isNotBlank()) actual == expectedNormalized else applied
+                // Re-read the active accessibility tree after SET_TEXT; the captured
+                // node can be stale when the official form is WebView-backed.
+                val expectedBounds = android.graphics.Rect().also { field.getBoundsInScreen(it) }
+                val freshRoot = rootInActiveWindow
+                val freshValues = mutableListOf<String>()
+                fun collectEditable(root: AccessibilityNodeInfo?) {
+                    if (root == null) return
+                    val rect = android.graphics.Rect()
+                    root.getBoundsInScreen(rect)
+                    val editable = root.isEditable ||
+                        root.className?.toString()?.contains("EditText", ignoreCase = true) == true
+                    if (root.isVisibleToUser && root.isEnabled && editable && rect == expectedBounds) {
+                        freshValues.add(root.text?.toString()?.trim().orEmpty())
+                    }
+                    for (i in 0 until root.childCount) collectEditable(root.getChild(i))
+                }
+                collectEditable(freshRoot)
+                val actual = freshValues.map(::normalize).firstOrNull { it.isNotBlank() }.orEmpty()
+                freshRoot?.recycle()
+                // ACTION_SET_TEXT returning true is not proof that the form accepted
+                // the value. Continue only after reading the expected value back.
+                return applied && actual == expectedNormalized
             } catch (_: Exception) {
                 return false
             }
