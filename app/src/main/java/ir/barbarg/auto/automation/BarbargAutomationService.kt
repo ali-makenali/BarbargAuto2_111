@@ -106,9 +106,8 @@ class BarbargAutomationService : AccessibilityService() {
         } catch (_: Exception) {
             JSONObject()
         }
-android.util.Log.e("BarbargAutoService",
-    "PROCESS_SCREEN payload=${payload.toString()} " +
-    "stage=${prefs.getString("stage", "")} " +
+android.util.Log.i("BarbargAutoService",
+    "PROCESS_SCREEN stage=${prefs.getString("stage", "")} " +
     "step=${prefs.getInt("workflow_step", 0)}")
         if (isFinalReview(normalizedScreen)) {
             prefs.edit().putBoolean("automation_requested", false)
@@ -536,9 +535,8 @@ android.util.Log.e("BarbargAutoService",
         if (mobile.startsWith("0098")) mobile = "0" + mobile.drop(4)
         else if (mobile.startsWith("98") && mobile.length == 12) mobile = "0" + mobile.drop(2)
         else if (mobile.length == 10 && mobile.startsWith("9")) mobile = "0" + mobile
-android.util.Log.e("BarbargAutoService",
-    "FILL_PARTY isSender=$isSender firstName='$firstName' " +
-    "lastName='$lastName' rawMobile='$rawMobile' mobile='$mobile'")
+android.util.Log.i("BarbargAutoService",
+    "FILL_PARTY sender=$isSender inputPresent=${firstName.isNotBlank() && lastName.isNotBlank() && mobile.isNotBlank()}")
         if (firstName.isBlank() || lastName.isBlank() || !mobile.matches(Regex("09\\d{9}"))) {
             prefs.edit().putString(
                 "party_fill_error",
