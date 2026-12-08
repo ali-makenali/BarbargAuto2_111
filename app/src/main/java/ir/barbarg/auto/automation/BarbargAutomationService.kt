@@ -297,6 +297,23 @@ android.util.Log.i("BarbargAutoService",
                     return
                 }
 
+                // The plate list is shown in a modal dialog on some official-app
+                // versions. The Continue button may be visible behind that dialog,
+                // but is not exposed by the active accessibility window until the
+                // vehicle-list dialog is dismissed. Close only that known dialog,
+                // then re-read the underlying page on the next watchdog cycle.
+                if (containsPhrase(normalizedScreen, "فهرست خودروها") ||
+                    containsPhrase(normalizedScreen, "فهرست خودرو ها")) {
+                    val dismissed = performGlobalAction(GLOBAL_ACTION_BACK)
+                    setStatus(
+                        if (dismissed) "گزینه پلاک لمس شد؛ پنجره «فهرست خودروها» بسته شد. اکنون دکمه «ادامه» را در صفحه اصلی بررسی می‌کنم."
+                        else "گزینه پلاک لمس شد، اما پنجره «فهرست خودروها» هنوز باز است؛ منتظر بسته‌شدن پنجره هستم.",
+                        "plate_dismissing_vehicle_dialog",
+                        screen
+                    )
+                    return
+                }
+
                 // A plate is considered selected only once the Continue control
                 // is actually visible in the current accessibility viewport.
                 if (!hasVisibleContinue(nodes)) {
@@ -943,7 +960,7 @@ android.util.Log.i("BarbargAutoService",
             .map(::normalize)
         return nodes.any { node ->
             node.isVisibleToUser && node.isEnabled &&
-                normalize(nodeText(node)).trim() in labels
+                labels.any { label -> normalize(nodeText(node)).trim().contains(label) }
         }
     }
 
