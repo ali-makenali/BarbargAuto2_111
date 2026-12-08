@@ -273,32 +273,26 @@ android.util.Log.i("BarbargAutoService",
                                 normalize("انتخاب پلاک"), normalize("پلاک"),
                                 normalize("ادامه"), normalize("مرحله بعد")
                             )) return@filter false
-                        // WebView implementations differ: sometimes the plate text is
-                        // exposed on a non-clickable child, sometimes on the clickable
-                        // row itself. Do not require a leaf node or an enabled text node;
-                        // performClick() walks up to the enabled/clickable row.
-                        label.count { it.isDigit() } >= 5
-                    }
-                    .sortedByDescending { node ->
+
+                        // The selected driver has exactly one plate. Accept the first
+                        // visible selectable row regardless of its text formatting.
+                        var selectable = node.isClickable && node.isEnabled
                         var parent = node.parent
-                        var score = if (node.isClickable && node.isEnabled) 100 else 0
                         var depth = 0
-                        while (parent != null && depth < 6) {
-                            if (parent.isVisibleToUser && parent.isEnabled && parent.isClickable) {
-                                score += 80 - depth
-                                break
-                            }
+                        while (!selectable && parent != null && depth < 6) {
+                            selectable = parent.isVisibleToUser && parent.isEnabled && parent.isClickable
                             parent = parent.parent
                             depth++
                         }
-                        score
+                        selectable
                     }
                     .firstOrNull { performClick(it) }
-                if (firstVisiblePlate != null && performClick(firstVisiblePlate)) {
+
+                if (firstVisiblePlate != null) {
                     val chosenPlate = nodeText(firstVisiblePlate)
                     prefs.edit().putBoolean("plate_selected", true)
                         .putString("selected_plate", chosenPlate).apply()
-                    setStatus("اولین پلاک نمایش‌داده‌شده در فهرست انتخاب شد؛ منتظر دکمه ادامه هستم.",
+                    setStatus("تنها پلاک نمایش‌داده‌شده برای راننده انتخاب شد؛ منتظر دکمه ادامه هستم.",
                         "plate_selected_waiting_continue", screen)
                     return
                 }
