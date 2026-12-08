@@ -264,16 +264,36 @@ android.util.Log.i("BarbargAutoService",
             if (!prefs.getBoolean("plate_selected", false)) {
                 // Each driver has only one plate, so choose the first actual plate
                 // option shown by the official app; do not require a stored plate match.
-                val firstVisiblePlate = nodes.firstOrNull { node ->
-                    if (!node.isVisibleToUser || !node.isEnabled) return@firstOrNull false
-                    val label = normalize(nodeText(node)).trim()
-                    if (label.isBlank() || label in listOf(
-                            normalize("انتخاب پلاک"), normalize("پلاک"),
-                            normalize("ادامه"), normalize("مرحله بعد")
-                        )) return@firstOrNull false
-                    val digitCount = label.count { it.isDigit() }
-                    digitCount >= 5 && node.childCount == 0
-                }
+                val firstVisiblePlate = nodes
+                    .asSequence()
+                    .filter { node ->
+                        if (!node.isVisibleToUser) return@filter false
+                        val label = normalize(nodeText(node)).trim()
+                        if (label.isBlank() || label in listOf(
+                                normalize("انتخاب پلاک"), normalize("پلاک"),
+                                normalize("ادامه"), normalize("مرحله بعد")
+                            )) return@filter false
+                        // WebView implementations differ: sometimes the plate text is
+                        // exposed on a non-clickable child, sometimes on the clickable
+                        // row itself. Do not require a leaf node or an enabled text node;
+                        // performClick() walks up to the enabled/clickable row.
+                        label.count { it.isDigit() } >= 5
+                    }
+                    .sortedByDescending { node ->
+                        var parent = node.parent
+                        var score = if (node.isClickable && node.isEnabled) 100 else 0
+                        var depth = 0
+                        while (parent != null && depth < 6) {
+                            if (parent.isVisibleToUser && parent.isEnabled && parent.isClickable) {
+                                score += 80 - depth
+                                break
+                            }
+                            parent = parent.parent
+                            depth++
+                        }
+                        score
+                    }
+                    .firstOrNull { performClick(it) }
                 if (firstVisiblePlate != null && performClick(firstVisiblePlate)) {
                     val chosenPlate = nodeText(firstVisiblePlate)
                     prefs.edit().putBoolean("plate_selected", true)
