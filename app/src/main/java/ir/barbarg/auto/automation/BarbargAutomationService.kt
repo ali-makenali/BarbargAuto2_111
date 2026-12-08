@@ -201,6 +201,7 @@ android.util.Log.i("BarbargAutoService",
                     .putBoolean("target_clicked", true)
                     .putBoolean("plate_dropdown_opened", false)
                     .putBoolean("plate_selected", false)
+                    .putBoolean("plate_option_clicked", false)
                     .putBoolean("vehicle_selected", false)
                     .putBoolean("driver_dropdown_opened", false)
                     .putBoolean("driver_selected", false)
@@ -262,43 +263,57 @@ android.util.Log.i("BarbargAutoService",
             }
 
             if (!prefs.getBoolean("plate_selected", false)) {
-                // Each driver has only one plate, so choose the first actual plate
-                // option shown by the official app; do not require a stored plate match.
-                val firstVisiblePlate = nodes
-                    .asSequence()
-                    .filter { node ->
-                        if (!node.isVisibleToUser) return@filter false
-                        val label = normalize(nodeText(node)).trim()
-                        if (label.isBlank() || label in listOf(
-                                normalize("انتخاب پلاک"), normalize("پلاک"),
-                                normalize("ادامه"), normalize("مرحله بعد")
-                            )) return@filter false
-
-                        // The selected driver has exactly one plate. Accept the first
-                        // visible selectable row regardless of its text formatting.
-                        var selectable = node.isClickable && node.isEnabled
-                        var parent = node.parent
-                        var depth = 0
-                        while (!selectable && parent != null && depth < 6) {
-                            selectable = parent.isVisibleToUser && parent.isEnabled && parent.isClickable
-                            parent = parent.parent
-                            depth++
+                if (!prefs.getBoolean("plate_option_clicked", false)) {
+                    // Each driver has one plate. Tap the first visible selectable option.
+                    val firstVisiblePlate = nodes.asSequence()
+                        .filter { node ->
+                            if (!node.isVisibleToUser) return@filter false
+                            val label = normalize(nodeText(node)).trim()
+                            if (label.isBlank() || label in listOf(
+                                    normalize("انتخاب پلاک"), normalize("پلاک"),
+                                    normalize("ادامه"), normalize("مرحله بعد")
+                                )) return@filter false
+                            var selectable = node.isClickable && node.isEnabled
+                            var parent = node.parent
+                            var depth = 0
+                            while (!selectable && parent != null && depth < 6) {
+                                selectable = parent.isVisibleToUser && parent.isEnabled && parent.isClickable
+                                parent = parent.parent
+                                depth++
+                            }
+                            selectable
                         }
-                        selectable
-                    }
-                    .firstOrNull { performClick(it) }
+                        .firstOrNull { performClick(it) }
 
-                if (firstVisiblePlate != null) {
-                    val chosenPlate = nodeText(firstVisiblePlate)
-                    prefs.edit().putBoolean("plate_selected", true)
-                        .putString("selected_plate", chosenPlate).apply()
-                    setStatus("تنها پلاک نمایش‌داده‌شده برای راننده انتخاب شد؛ منتظر دکمه ادامه هستم.",
-                        "plate_selected_waiting_continue", screen)
+                    if (firstVisiblePlate != null) {
+                        prefs.edit().putBoolean("plate_option_clicked", true)
+                            .putString("selected_plate", nodeText(firstVisiblePlate)).apply()
+                        setStatus("گزینه پلاک لمس شد؛ هنوز انتخاب نهایی محسوب نمی‌شود. منتظر نمایان شدن دکمه «ادامه» هستم.",
+                            "plate_option_tapped_waiting_continue", screen)
+                        return
+                    }
+                    setStatus("فهرست «انتخاب پلاک» باز است، اما گزینه قابل انتخابی دیده نمی‌شود؛ منتظر بارگذاری فهرست هستم.",
+                        "waiting_visible_plate_option", screen)
                     return
                 }
-                setStatus("فهرست «انتخاب پلاک» باز است، اما هنوز گزینه پلاک قابل انتخابی دیده نمی‌شود؛ منتظر بارگذاری فهرست هستم.",
-                    "waiting_visible_plate_option", screen)
-                return
+
+                // A plate is considered selected only once the Continue control
+                // is actually visible in the current accessibility viewport.
+                if (!hasVisibleContinue(nodes)) {
+                    if (scrollToBottom(nodes)) {
+                        setStatus("گزینه پلاک لمس شده؛ صفحه به پایین پیمایش شد تا دکمه «ادامه» نمایان شود.",
+                            "plate_scrolling_to_continue", screen)
+                    } else {
+                        setStatus("گزینه پلاک لمس شده، اما دکمه «ادامه» هنوز نمایان نیست؛ انتخاب پلاک تأیید نشده است.",
+                            "plate_waiting_continue_visibility", screen)
+                    }
+                    return
+                }
+
+                prefs.edit().putBoolean("plate_selected", true).apply()
+                setStatus("دکمه «ادامه» نمایان شد؛ انتخاب پلاک تأیید شد و اکنون ادامه می‌دهم.",
+                    "plate_confirmed_continue_visible", screen)
+                // Continue below and click the now-visible button.
             }
 
             if (clickContinue(nodes)) {
@@ -307,18 +322,17 @@ android.util.Log.i("BarbargAutoService",
                     .putBoolean("driver_selected", false)
                     .putInt("workflow_step", 5)
                     .putString("stage", "driver_selection").apply()
-                setStatus("پس از انتخاب پلاک، دکمه «ادامه» زده شد؛ اکنون فهرست راننده باز می‌شود.",
+                setStatus("دکمه «ادامه» پس از نمایان شدن زده شد؛ اکنون فهرست راننده باز می‌شود.",
                     "vehicle_continue_clicked", screen)
                 return
             }
-            // The Continue button is below the visible viewport on this form.
             if (scrollToBottom(nodes)) {
-                setStatus("پلاک انتخاب شده است؛ صفحه به پایین پیمایش شد تا دکمه «ادامه» نمایش داده شود.",
+                setStatus("دکمه «ادامه» در حال نمایان شدن است؛ صفحه به پایین پیمایش شد.",
                     "plate_scrolling_to_continue", screen)
                 return
             }
-            setStatus("پلاک انتخاب شده است؛ دکمه «ادامه» هنوز قابل دسترسی نیست و دوباره بررسی می‌شود.",
-                "plate_waiting_continue", screen)
+            setStatus("دکمه «ادامه» نمایان نیست؛ انتخاب پلاک تأیید نمی‌شود و دوباره بررسی می‌شود.",
+                "plate_waiting_continue_visibility", screen)
             return
         }
 
@@ -922,6 +936,15 @@ android.util.Log.i("BarbargAutoService",
             nodes,
             listOf("ادامه", "ادامه فرایند", "ادامه فرآیند", "مرحله بعد", "بعدی")
         )
+    }
+
+    private fun hasVisibleContinue(nodes: List<AccessibilityNodeInfo>): Boolean {
+        val labels = listOf("ادامه", "ادامه فرایند", "ادامه فرآیند", "مرحله بعد", "بعدی")
+            .map(::normalize)
+        return nodes.any { node ->
+            node.isVisibleToUser && node.isEnabled &&
+                normalize(nodeText(node)).trim() in labels
+        }
     }
 
     private fun scrollToBottom(nodes: List<AccessibilityNodeInfo>): Boolean {
