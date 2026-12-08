@@ -45,7 +45,6 @@ class MainActivity : AppCompatActivity() {
     private var dashboard: WebView? = null
     private var contentRoot: FrameLayout? = null
     private var lastTraceCode = ""
-    private val baseInfoPrefs by lazy { getSharedPreferences("barbarg_base_info_cache", MODE_PRIVATE) }
     private val credentialPrefs by lazy { getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE) }
     private val automationPrefs by lazy { getSharedPreferences("barbarg_automation", MODE_PRIVATE) }
 
@@ -230,7 +229,6 @@ class MainActivity : AppCompatActivity() {
                     super.onPageFinished(view, url)
                     if (url.startsWith("file:///android_asset/")) {
                         view.addJavascriptInterface(UtcmsBridge(), "BarbargNative")
-                        UtcmsBridge().loadRequiredBaseInfo()
                     }
                 }
             }
@@ -357,37 +355,6 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getBolHistory(): String =
             try { localDb.bolHistory().toString() } catch (_: Exception) { "[]" }
-
-        @JavascriptInterface
-        fun loadBaseInfo(kind: String) {
-            val allowed = setOf("goodTypes", "loadingTypes", "packingTypes", "goods", "provinceCities")
-            if (kind !in allowed) {
-                notifyBaseInfo(kind, false, "نوع فهرست در برنامه پشتیبانی نمی‌شود.")
-                return
-            }
-            val cached = baseInfoPrefs.getString(kind, null)
-            val cachedAt = baseInfoPrefs.getLong(kind + "_at", 0L)
-            if (!cached.isNullOrBlank() && System.currentTimeMillis() - cachedAt < 24L * 60L * 60L * 1000L) {
-                notifyBaseInfo(kind, true, cached)
-                return
-            }
-            lifecycleScope.launch {
-                try {
-                    val data = supabaseSession.loadBaseInfo(kind)
-                    baseInfoPrefs.edit().putString(kind, data)
-                        .putLong(kind + "_at", System.currentTimeMillis()).apply()
-                    notifyBaseInfo(kind, true, data)
-                } catch (e: Exception) {
-                    if (!cached.isNullOrBlank()) notifyBaseInfo(kind, true, cached)
-                    else notifyBaseInfo(kind, false, e.message ?: "دریافت فهرست از UTCMS ناموفق بود.")
-                }
-            }
-        }
-
-        fun loadRequiredBaseInfo() {
-            listOf("goodTypes", "loadingTypes", "packingTypes", "goods", "provinceCities")
-                .forEach { loadBaseInfo(it) }
-        }
 
         @JavascriptInterface
         fun askAssistant(message: String) {
@@ -606,16 +573,6 @@ class MainActivity : AppCompatActivity() {
         dashboard?.post {
             dashboard?.evaluateJavascript(
                 "window.onAssistantResult && window.onAssistantResult(" + JSONObject.quote(payload.toString()) + ")",
-                null
-            )
-        }
-    }
-
-    private fun notifyBaseInfo(kind: String, success: Boolean, data: String) {
-        val payload = JSONObject().put("kind", kind).put("success", success).put("data", data)
-        dashboard?.post {
-            dashboard?.evaluateJavascript(
-                "window.onBaseInfo && window.onBaseInfo(" + JSONObject.quote(payload.toString()) + ")",
                 null
             )
         }
