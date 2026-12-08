@@ -311,7 +311,13 @@ android.util.Log.i("BarbargAutoService",
                     "vehicle_continue_clicked", screen)
                 return
             }
-            setStatus("پلاک انتخاب شده است؛ منتظر دکمه «ادامه» هستم.",
+            // The Continue button is below the visible viewport on this form.
+            if (scrollToBottom(nodes)) {
+                setStatus("پلاک انتخاب شده است؛ صفحه به پایین پیمایش شد تا دکمه «ادامه» نمایش داده شود.",
+                    "plate_scrolling_to_continue", screen)
+                return
+            }
+            setStatus("پلاک انتخاب شده است؛ دکمه «ادامه» هنوز قابل دسترسی نیست و دوباره بررسی می‌شود.",
                 "plate_waiting_continue", screen)
             return
         }
@@ -916,6 +922,28 @@ android.util.Log.i("BarbargAutoService",
             nodes,
             listOf("ادامه", "ادامه فرایند", "ادامه فرآیند", "مرحله بعد", "بعدی")
         )
+    }
+
+    private fun scrollToBottom(nodes: List<AccessibilityNodeInfo>): Boolean {
+        val scrollables = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isScrollable }
+            .sortedByDescending {
+                val rect = android.graphics.Rect()
+                it.getBoundsInScreen(rect)
+                rect.width() * rect.height()
+            }
+        for (node in scrollables) {
+            try {
+                if (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            } catch (_: Exception) { }
+        }
+        val root = rootInActiveWindow
+        if (root != null) {
+            try {
+                if (root.isEnabled &&
+                    root.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            } catch (_: Exception) { }
+        }
+        return false
     }
 
     /**
