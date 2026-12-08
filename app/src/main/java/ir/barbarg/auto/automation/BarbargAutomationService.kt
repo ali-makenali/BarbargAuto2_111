@@ -304,30 +304,35 @@ android.util.Log.i("BarbargAutoService",
 
         if (workflowStep == 5) {
             if (!prefs.getBoolean("driver_dropdown_opened", false)) {
-                if (clickDropdownLabel(nodes, listOf("راننده", "انتخاب راننده"))) {
+                // In the current official UI, driver selection is a separate tab,
+                // not always a dropdown. Tap the exact tab label and its clickable
+                // parent; then wait for the driver list to become visible.
+                if (clickTabLabel(nodes, listOf("راننده", "انتخاب راننده"))) {
                     prefs.edit().putBoolean("driver_dropdown_opened", true)
                         .putString("stage", "driver_list_opening").apply()
-                    setStatus("فهرست کشویی «راننده» باز شد؛ منتظر نمایش نام راننده هستم.",
-                        "opening_driver_list", screen)
+                    setStatus("تب «راننده» انتخاب شد؛ منتظر نمایش فهرست رانندگان هستم.",
+                        "opening_driver_tab", screen)
                     return
                 }
-                setStatus("منتظر گزینه «راننده» با فلش بازشونده هستم؛ هنوز نامی انتخاب نشده است.",
-                    "waiting_driver_dropdown", screen)
+                setStatus("تب «راننده» هنوز قابل کلیک نیست؛ پس از نمایش تب، دوباره تلاش می‌کنم.",
+                    "waiting_driver_tab", screen)
                 return
             }
 
             if (!prefs.getBoolean("driver_selected", false)) {
-                val matchingDriver = listOf(driverName, driverCode)
+                val driverCandidates = listOf(driverName, driverCode)
                     .filter(String::isNotBlank)
-                    .firstOrNull { option -> tryClickValue(nodes, option) }
+                val matchingDriver = driverCandidates.firstOrNull { option ->
+                    tryClickExactValue(nodes, option) || tryClickValue(nodes, option)
+                }
                 if (matchingDriver != null) {
                     prefs.edit().putBoolean("driver_selected", true)
                         .putString("selected_driver", matchingDriver).apply()
-                    setStatus("نام راننده از فهرست بازشده انتخاب شد؛ منتظر دکمه «ادامه» هستم.",
+                    setStatus("راننده «" + matchingDriver + "» انتخاب شد؛ اکنون دکمه «ادامه» را می‌زنم.",
                         "driver_selected_waiting_continue", screen)
                     return
                 }
-                setStatus("فهرست راننده باز شد، اما نام راننده ثبت‌شده در اطلاعات پروژه پیدا نشد؛ راننده دیگری انتخاب نمی‌شود.",
+                setStatus("تب راننده باز است، اما نام یا کد ملی راننده ثبت‌شده در اطلاعات پروژه در فهرست دیده نمی‌شود؛ انتخاب تصادفی انجام نمی‌شود.",
                     "waiting_matching_driver", screen)
                 return
             }
@@ -335,11 +340,11 @@ android.util.Log.i("BarbargAutoService",
             if (clickContinue(nodes)) {
                 prefs.edit().putInt("workflow_step", 6)
                     .putString("stage", "cargo_selection").apply()
-                setStatus("پس از انتخاب راننده، دکمه «ادامه» زده شد؛ مرحله بعد «ثبت کالای جدید» است.",
+                setStatus("راننده انتخاب شد و دکمه «ادامه» زده شد؛ مرحله بعد «ثبت کالای جدید» است.",
                     "driver_continue_clicked", screen)
                 return
             }
-            setStatus("راننده انتخاب شده است؛ منتظر دکمه «ادامه» هستم.",
+            setStatus("راننده انتخاب شده است؛ دکمه «ادامه» در حال جست‌وجو است.",
                 "driver_waiting_continue", screen)
             return
         }
@@ -904,6 +909,39 @@ android.util.Log.i("BarbargAutoService",
      * Exact label matching prevents a driver name or a plate option from
      * being mistaken for the dropdown control.
      */
+    /**
+     * Select the driver tab in the official app. The tab text may be a child
+     * of a clickable tab container, or the text node itself may be clickable.
+     */
+    private fun clickTabLabel(
+        nodes: List<AccessibilityNodeInfo>,
+        labels: List<String>
+    ): Boolean {
+        val expected = labels.map(::normalize)
+        val matches = nodes.filter { node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@filter false
+            normalize(nodeText(node)).trim() in expected
+        }.sortedByDescending { node ->
+            (if (node.isClickable) 100 else 0) +
+                (if (node.className?.toString()?.contains("Tab", true) == true) 80 else 0)
+        }
+        for (match in matches) {
+            if (performClick(match)) return true
+            var parent = match.parent
+            var depth = 0
+            while (parent != null && depth < 6) {
+                if (parent.isVisibleToUser && parent.isEnabled && parent.isClickable &&
+                    performClick(parent)) return true
+                parent = parent.parent
+                depth++
+            }
+            if (tapNodeCenter(match)) return true
+            val row = match.parent
+            if (row != null && tapNodeCenter(row)) return true
+        }
+        return false
+    }
+
     private fun clickDropdownLabel(
         nodes: List<AccessibilityNodeInfo>,
         labels: List<String>
