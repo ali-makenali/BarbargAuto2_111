@@ -588,7 +588,15 @@ android.util.Log.i("BarbargAutoService",
 
             if (fillResult.recognized > 0 && fillResult.unfilled == 0) {
                 val nextLabel = findNextAction(nodes, normalizedScreen)
-                if (nextLabel.isNotBlank() && clickText(nodes, nextLabel)) {
+                val actionClicked = if (activeStep == 60 && normalize(nextLabel) == normalize("ثبت کالا")) {
+                    // There are two identical labels on this screen: the upper dropdown
+                    // and the lower submit button. After filling CargoValue, submit only
+                    // through the lower button; never reopen the dropdown by text order.
+                    clickBottommostExactText(nodes, "ثبت کالا")
+                } else if (nextLabel.isNotBlank()) {
+                    clickText(nodes, nextLabel)
+                } else false
+                if (nextLabel.isNotBlank() && actionClicked) {
                     val following = when (activeStep) { 60 -> 7; 7 -> 8; 8 -> 9; else -> 10 }
                     prefs.edit().putInt("workflow_step", following)
                         .putString("stage", when (following) {
@@ -1261,6 +1269,36 @@ android.util.Log.i("BarbargAutoService",
         if (performClick(topmost)) return true
         val row = topmost.parent
         return row != null && tapNodeCenter(row)
+    }
+
+    /**
+     * On the cargo form, the exact text «ثبت کالا» appears twice:
+     * the upper dropdown label and the lower submit button. Once the selected
+     * goods and CargoValue are ready, activate only the lower occurrence.
+     */
+    private fun clickBottommostExactText(
+        nodes: List<AccessibilityNodeInfo>,
+        label: String
+    ): Boolean {
+        val expected = normalize(label)
+        val candidates = nodes.filter { node ->
+            node.isVisibleToUser && node.isEnabled &&
+                normalize(nodeText(node)).trim() == expected
+        }.sortedByDescending { node ->
+            android.graphics.Rect().also { rect -> node.getBoundsInScreen(rect) }.centerY()
+        }
+        for (candidate in candidates) {
+            if (performClick(candidate)) return true
+            var parent = candidate.parent
+            var depth = 0
+            while (parent != null && depth < 8) {
+                if (parent.isVisibleToUser && parent.isEnabled && parent.isClickable &&
+                    performClick(parent)) return true
+                parent = parent.parent
+                depth++
+            }
+        }
+        return false
     }
 
     private fun tapNodeCenter(node: AccessibilityNodeInfo): Boolean {
