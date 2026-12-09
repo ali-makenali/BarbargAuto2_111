@@ -1249,26 +1249,43 @@ android.util.Log.i("BarbargAutoService",
         val topmost = nodes.filter { node ->
             if (!node.isVisibleToUser || !node.isEnabled) return@filter false
             normalize(nodeText(node)).trim() in expected
-        }.minWithOrNull(
-            compareBy<AccessibilityNodeInfo> {
-                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
-            }.thenBy {
-                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
-            }
-        ) ?: return false
+        }.minByOrNull {
+            android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+        } ?: return false
 
-        // Work only with the uppermost matching label and its own ancestors.
-        var parent = topmost.parent
+        // RTL cargo row: title is on the right; its dropdown icon is at the
+        // opposite (left) end of the SAME horizontal row. Do not tap the
+        // label or the row center, since that can miss the icon entirely.
+        val labelRect = android.graphics.Rect().also { topmost.getBoundsInScreen(it) }
+        var row: AccessibilityNodeInfo? = topmost.parent
+        var rowRect: android.graphics.Rect? = null
         var depth = 0
-        while (parent != null && depth < 8) {
-            if (parent.isVisibleToUser && parent.isEnabled && parent.isClickable &&
-                performClick(parent)) return true
-            parent = parent.parent
+        while (row != null && depth < 8) {
+            val bounds = android.graphics.Rect().also { row!!.getBoundsInScreen(it) }
+            if (row!!.isVisibleToUser && bounds.width() >= labelRect.width() * 2 &&
+                bounds.height() >= labelRect.height() && bounds.height() <= labelRect.height() * 5) {
+                rowRect = bounds
+                break
+            }
+            row = row!!.parent
             depth++
         }
-        if (performClick(topmost)) return true
-        val row = topmost.parent
-        return row != null && tapNodeCenter(row)
+
+        val target = rowRect ?: android.graphics.Rect().also {
+            it.set(0, labelRect.top, resources.displayMetrics.widthPixels, labelRect.bottom)
+        }
+        if (target.width() <= 0 || target.height() <= 0) return false
+        val density = resources.displayMetrics.density
+        val x = (target.left + (24f * density)).coerceAtMost(target.right - 1).toFloat()
+        val y = target.exactCenterY()
+        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        return try {
+            val path = Path().apply { moveTo(x, y) }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+                .build()
+            dispatchGesture(gesture, null, null)
+        } catch (_: Exception) { false }
     }
 
     /**
