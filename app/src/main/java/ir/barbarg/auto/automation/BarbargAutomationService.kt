@@ -468,21 +468,37 @@ android.util.Log.i("BarbargAutoService",
 
             val cargoListVisible = isCargoSelectionListVisible(nodes, normalizedScreen)
             if (!prefs.getBoolean("cargo_option_clicked", false)) {
-                if (!cargoListVisible) {
-                    setStatus("فرمان بازکردن «ثبت کالا» ارسال شد؛ هنوز فهرست کالاها قابل مشاهده نیست.",
-                        "waiting_cargo_list", screen)
-                    return
-                }
-
                 val excluded = listOf(
                     "ثبت کالا", "ارزش کالا", "ادامه", "مرحله بعد", "ذخیره",
-                    "ذخیره کالا", "ثبت", "انصراف", "بازگشت", "لغو"
+                    "ذخیره کالا", "ثبت", "انصراف", "بازگشت", "لغو",
+                    "نام کالا", "انتخاب کالا", "کالا"
                 ).map(::normalize).toSet()
+
+                // Some versions of the official app render the dropdown as a
+                // WebView popup without ListView/RecyclerView accessibility classes.
+                // In that case, identify options by their clickable nodes below the
+                // UPPER "ثبت کالا" control and above the value field.
+                val upperCargoLabel = nodes.filter { node ->
+                    node.isVisibleToUser && normalize(nodeText(node)).trim() == normalize("ثبت کالا")
+                }.minByOrNull {
+                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+                }
+                val cargoTop = upperCargoLabel?.let {
+                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.bottom
+                } ?: -1
+                val valueTop = nodes.filter { node ->
+                    node.isVisibleToUser && normalize(nodeText(node)).contains(normalize("ارزش کالا"))
+                }.minOfOrNull {
+                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+                } ?: Int.MAX_VALUE
+
                 val options = nodes.asSequence()
                     .filter { node ->
                         if (!node.isVisibleToUser || !node.isEnabled || node.isEditable) return@filter false
                         val label = normalize(nodeText(node)).trim()
                         if (label.isBlank() || label in excluded || label.length > 100) return@filter false
+                        val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                        if (cargoTop >= 0 && (rect.centerY() <= cargoTop || rect.top >= valueTop)) return@filter false
                         var selectable = node.isClickable
                         var parent = node.parent
                         var depth = 0
@@ -495,6 +511,16 @@ android.util.Log.i("BarbargAutoService",
                     }
                     .distinctBy { normalize(nodeText(it)).trim() }
                     .toList()
+
+                if (!cargoListVisible && options.isEmpty()) {
+                    // A gesture dispatch can succeed even when the WebView has not
+                    // expanded. Retry the upper control instead of getting stuck in
+                    // a false "opened" state.
+                    prefs.edit().putBoolean("cargo_dropdown_opened", false).apply()
+                    setStatus("فهرست باز نشد؛ کنترل بالایی «ثبت کالا» دوباره لمس می‌شود.",
+                        "retry_open_cargo_list", screen)
+                    return
+                }
 
                 val chosen = options.shuffled().firstOrNull { performClick(it) }
                 if (chosen != null) {
