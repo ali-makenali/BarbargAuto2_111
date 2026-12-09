@@ -65,10 +65,10 @@ footer button{font-size:13px;padding:10px}
 <div class="row"><div><label>کد ملی راننده</label><input id="d_national" inputmode="numeric" maxlength="10"></div><div><label>شماره همراه</label><input id="d_phone" inputmode="numeric"></div></div>
 <label>شماره پلاک (مطابق ترتیب اپلیکیشن اصلی)</label>
 <div class="plate-grid" dir="ltr">
-  <div><label>بخش اول — ۲ رقم</label><input id="d_plate_1" inputmode="numeric" maxlength="2" placeholder="۵۴"></div>
-  <div><label>بخش دوم — حرف</label><input id="d_plate_letter" maxlength="1" placeholder="ع" style="text-align:center"></div>
-  <div><label>بخش سوم — ۳ رقم</label><input id="d_plate_3" inputmode="numeric" maxlength="3" placeholder="۴۵۶"></div>
-  <div><label>بخش چهارم — ۲ رقم</label><input id="d_plate_4" inputmode="numeric" maxlength="2" placeholder="۲۴"></div>
+  <div><label>بخش اول — ۲ رقم</label><input id="d_plate_1" inputmode="numeric" maxlength="2" placeholder="۲۴"></div>
+  <div><label>بخش دوم — ۳ رقم</label><input id="d_plate_3" inputmode="numeric" maxlength="3" placeholder="۴۵۶"></div>
+  <div><label>بخش سوم — حرف</label><input id="d_plate_letter" maxlength="1" placeholder="ع" style="text-align:center"></div>
+  <div><label>بخش چهارم — ۲ رقم</label><input id="d_plate_4" inputmode="numeric" maxlength="2" placeholder="۵۴"></div>
 </div>
 <div class="small" id="platePreview" aria-live="polite">۵۴ | ع | ۴۵۶ | ۲۴ — ایران</div>
 <div id="sharedPasswordBox">
@@ -155,7 +155,7 @@ function waitFor(sel, ms = 15000) {
 const $=id=>document.getElementById(id);
 const fields={
 vehicle:['v_capacity','v_type','v_ins','v_active'],
-driver:['d_name','d_national','d_phone','d_plate_1','d_plate_letter','d_plate_3','d_plate_4','d_job','d_rank'],
+driver:['d_name','d_national','d_phone','d_plate_1','d_plate_3','d_plate_letter','d_plate_4','d_job','d_rank'],
 cargo:['c_name','c_pack','c_weight','c_count','c_value','c_note','api_good_type','api_insurance'],
 route:['s_type','s_name','s_family','s_phone','r_type','r_name','r_family','r_phone','rt_origin','rt_dest','rt_date','rt_time','rt_fare','rt_pre','rt_post']
 };
@@ -258,10 +258,10 @@ function saveVehicle(){save('vehicle','vmsg')} function saveDriver(){
   refreshCounts();check();
 }
 function updatePlatePreview(){
- const ids=['d_plate_1','d_plate_letter','d_plate_3','d_plate_4'];
+ const ids=['d_plate_1','d_plate_3','d_plate_letter','d_plate_4'];
  const vals=ids.map(id=>String($(id).value||'').trim());
  const el=$('platePreview');
- if(el)el.textContent=(vals.some(Boolean)?vals.map((v,i)=>v||(['__','ـ','___','__'][i])).join(' | '):'۵۴ | ع | ۴۵۶ | ۲۴')+' — ایران';
+ if(el)el.textContent=(vals.some(Boolean)?vals.map((v,i)=>v||(['__','___','ـ','__'][i])).join(' | '):'۲۴ | ۴۵۶ | ع | ۵۴')+' — ایران';
 }
 ['d_plate_1','d_plate_3','d_plate_4'].forEach(id=>$(id).addEventListener('input',()=>{
  const el=$(id);el.value=normalizeNationalCode(el.value).replace(/\\D/g,'').slice(0,Number(el.maxLength));
@@ -486,7 +486,7 @@ function issueRealBol(){
    Description:c.c_note||'',GoodName:c.c_name,CargoValue:num(c.c_value)
   }]},
   TotalAmountPayment:fare+num(c.api_insurance),InsuranceCosts:num(c.api_insurance),
-  DriverMobile:d.d_phone,DriverName:d.d_name,DriverPlate:[d.d_plate_1,d.d_plate_letter,d.d_plate_3,d.d_plate_4].filter(Boolean).join(''),
+  DriverMobile:d.d_phone,DriverName:d.d_name,DriverPlate:[d.d_plate_1,d.d_plate_3,d.d_plate_letter,d.d_plate_4].filter(Boolean).join(''),
   GoodName:c.c_name,GoodTypeName:c.api_good_type,
   PackingTypeName:c.c_pack,CargoValue:num(c.c_value),
   TransportDate:r.rt_date,TransportTime:r.rt_time,
