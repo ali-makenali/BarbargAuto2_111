@@ -431,19 +431,46 @@ android.util.Log.i("BarbargAutoService",
         }
 
         if (workflowStep == 6 && !prefs.getBoolean("new_cargo_clicked", false) &&
-            containsPhrase(normalizedScreen, "ثبت کالای جدید") &&
             prefs.getBoolean("driver_selected", false)) {
-            if (clickText(nodes, "ثبت کالای جدید")) {
-                prefs.edit().putBoolean("new_cargo_clicked", true)
-                    .putBoolean("cargo_dropdown_opened", false)
-                    .putBoolean("cargo_option_clicked", false)
-                    .putBoolean("cargo_selected", false)
-                    .remove("selected_cargo")
-                    .putInt("workflow_step", 60)
-                    .putString("stage", "new_cargo").apply()
-                setStatus("«ثبت کالای جدید» انتخاب شد؛ در حال تکمیل مشخصات و فهرست کالا.", "new_cargo", screen)
+            // Different official-app versions either show a separate "new cargo"
+            // action or navigate directly to the cargo form after driver Continue.
+            val newCargoActionLabels = listOf(
+                "ثبت کالای جدید", "افزودن کالای جدید", "افزودن کالا",
+                "کالای جدید", "ثبت بار جدید"
+            ).map(::normalize)
+            val newCargoAction = nodes.firstOrNull { node ->
+                node.isVisibleToUser && node.isEnabled &&
+                    normalize(nodeText(node)).trim() in newCargoActionLabels
+            }
+
+            val directCargoForm = hasDirectCargoForm(nodes)
+            if (newCargoAction != null && performClick(newCargoAction)) {
+                markCargoEntryOpened(screen, "دکمه ورود به ثبت کالای جدید انتخاب شد")
                 return
             }
+            if (directCargoForm) {
+                markCargoEntryOpened(screen, "فرم کالا مستقیماً پس از انتخاب راننده شناسایی شد")
+                return
+            }
+
+            // Some releases expose the cargo section as a tab instead of a
+            // standalone button. Tap it once, then wait for the actual form.
+            if (!prefs.getBoolean("cargo_tab_clicked", false) &&
+                clickTabLabel(nodes, listOf("کالا", "اطلاعات کالا", "ثبت بار"))) {
+                prefs.edit().putBoolean("cargo_tab_clicked", true)
+                    .putString("stage", "opening_cargo_tab").apply()
+                setStatus("تب اطلاعات کالا انتخاب شد؛ منتظر نمایش فرم ثبت کالا هستم.",
+                    "opening_cargo_tab", screen)
+                return
+            }
+
+            prefs.edit().putString("stage6_last_screen", screen.take(1200)).apply()
+            setStatus(
+                "مرحله ۶ فعال است، اما نه دکمه ورود به ثبت کالا و نه فرم مستقیم کالا شناسایی نشد. متن صفحه: " +
+                    screen.take(350),
+                "waiting_workflow_step_6", screen
+            )
+            return
         }
 
         // Cargo selection is a two-phase dropdown interaction:
@@ -618,6 +645,41 @@ android.util.Log.i("BarbargAutoService",
             setStatus("منتظر صفحه مرحله " + activeStep + " هستم؛ تا شناسایی بخش درست، مرحله دیگری اجرا نمی‌شود.",
                 "waiting_workflow_step_" + activeStep, screen)
         }
+    }
+
+    private fun hasDirectCargoForm(nodes: List<AccessibilityNodeInfo>): Boolean {
+        val dropdownLabels = listOf("ثبت کالا", "ثبت کالاها", "ثبت کالا ها").map(::normalize).toSet()
+        val hasDropdown = nodes.any { node ->
+            node.isVisibleToUser && normalize(nodeText(node)).trim() in dropdownLabels
+        }
+        if (!hasDropdown) return false
+
+        val hasValueControl = nodes.any { node ->
+            if (!node.isVisibleToUser) return@any false
+            val visibleText = normalize(nodeText(node))
+            val hint = if (Build.VERSION.SDK_INT >= 26) {
+                try { normalize(node.hintText?.toString().orEmpty()) } catch (_: Exception) { "" }
+            } else ""
+            val combined = "$visibleText $hint"
+            combined.contains(normalize("ارزش کالا")) ||
+                (node.isEditable && combined.contains(normalize("ارزش")))
+        }
+        return hasValueControl
+    }
+
+    private fun markCargoEntryOpened(screen: String, reason: String) {
+        prefs.edit()
+            .putBoolean("new_cargo_clicked", true)
+            .putBoolean("cargo_tab_clicked", false)
+            .putBoolean("cargo_dropdown_opened", false)
+            .putBoolean("cargo_option_clicked", false)
+            .putBoolean("cargo_selected", false)
+            .remove("selected_cargo")
+            .putInt("workflow_step", 60)
+            .putString("stage", "new_cargo")
+            .apply()
+        setStatus(reason + "؛ حالا فهرست کالا باز می‌شود.",
+            "new_cargo", screen)
     }
 
     private data class LoginFillResult(val usernameReady: Boolean, val passwordReady: Boolean, val captchaReady: Boolean)
@@ -1487,13 +1549,14 @@ android.util.Log.i("BarbargAutoService",
     }
 
     private fun setStatus(message: String, stage: String, screen: String) {
-        if (message == lastStatus) return
-        lastStatus = message
-        prefs.edit()
-            .putString("status", message)
+        val editor = prefs.edit()
             .putString("stage", stage)
             .putString("last_screen", screen.take(1800))
             .putLong("status_at", System.currentTimeMillis())
-            .apply()
+        if (message != lastStatus) {
+            lastStatus = message
+            editor.putString("status", message)
+        }
+        editor.apply()
     }
 }
