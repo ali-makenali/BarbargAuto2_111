@@ -454,7 +454,7 @@ android.util.Log.i("BarbargAutoService",
             prefs.getBoolean("new_cargo_clicked", false) &&
             !prefs.getBoolean("cargo_selected", false)) {
             if (!prefs.getBoolean("cargo_dropdown_opened", false)) {
-                if (clickDropdownLabel(nodes, listOf("ثبت کالا"))) {
+                if (clickTopmostDropdownLabel(nodes, listOf("ثبت کالا"))) {
                     prefs.edit().putBoolean("cargo_dropdown_opened", true)
                         .putString("stage", "cargo_dropdown_opening").apply()
                     setStatus("فلش مقابل «ثبت کالا» لمس شد؛ منتظر بازشدن فهرست کالاها هستم.",
@@ -1200,6 +1200,41 @@ android.util.Log.i("BarbargAutoService",
             if (parent != null && tapNodeCenter(parent)) return true
         }
         return false
+    }
+
+    /**
+     * The official cargo form can expose two controls named "ثبت کالا".
+     * Always target only the uppermost visible occurrence (the one with the
+     * dropdown arrow). Never fall through to the lower duplicate.
+     */
+    private fun clickTopmostDropdownLabel(
+        nodes: List<AccessibilityNodeInfo>,
+        labels: List<String>
+    ): Boolean {
+        val expected = labels.map(::normalize)
+        val topmost = nodes.filter { node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@filter false
+            normalize(nodeText(node)).trim() in expected
+        }.minWithOrNull(
+            compareBy<AccessibilityNodeInfo> {
+                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+            }.thenBy {
+                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
+            }
+        ) ?: return false
+
+        // Work only with the uppermost matching label and its own ancestors.
+        var parent = topmost.parent
+        var depth = 0
+        while (parent != null && depth < 8) {
+            if (parent.isVisibleToUser && parent.isEnabled && parent.isClickable &&
+                performClick(parent)) return true
+            parent = parent.parent
+            depth++
+        }
+        if (performClick(topmost)) return true
+        val row = topmost.parent
+        return row != null && tapNodeCenter(row)
     }
 
     private fun tapNodeCenter(node: AccessibilityNodeInfo): Boolean {
