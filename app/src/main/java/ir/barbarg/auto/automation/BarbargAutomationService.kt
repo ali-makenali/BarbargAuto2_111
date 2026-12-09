@@ -434,11 +434,102 @@ android.util.Log.i("BarbargAutoService",
             containsPhrase(normalizedScreen, "ثبت کالای جدید") &&
             prefs.getBoolean("driver_selected", false)) {
             if (clickText(nodes, "ثبت کالای جدید")) {
-                prefs.edit().putBoolean("new_cargo_clicked", true).putInt("workflow_step", 60)
+                prefs.edit().putBoolean("new_cargo_clicked", true)
+                    .putBoolean("cargo_dropdown_opened", false)
+                    .putBoolean("cargo_option_clicked", false)
+                    .putBoolean("cargo_selected", false)
+                    .remove("selected_cargo")
+                    .putInt("workflow_step", 60)
                     .putString("stage", "new_cargo").apply()
                 setStatus("«ثبت کالای جدید» انتخاب شد؛ در حال تکمیل مشخصات و فهرست کالا.", "new_cargo", screen)
                 return
             }
+        }
+
+        // Cargo selection is a two-phase dropdown interaction:
+        // open the "ثبت کالا" control (including its down-arrow parent), then
+        // choose one real option from the expanded list. Only after the list
+        // closes and the selected label is visible do we fill the value field.
+        if (prefs.getInt("workflow_step", 1) == 60 &&
+            prefs.getBoolean("new_cargo_clicked", false) &&
+            !prefs.getBoolean("cargo_selected", false)) {
+            if (!prefs.getBoolean("cargo_dropdown_opened", false)) {
+                if (clickDropdownLabel(nodes, listOf("ثبت کالا"))) {
+                    prefs.edit().putBoolean("cargo_dropdown_opened", true)
+                        .putString("stage", "cargo_dropdown_opening").apply()
+                    setStatus("فلش مقابل «ثبت کالا» لمس شد؛ منتظر بازشدن فهرست بارها هستم.",
+                        "opening_cargo_list", screen)
+                } else {
+                    setStatus("کنترل کشویی «ثبت کالا» پیدا نشد؛ تا بازشدن فهرست هیچ باری انتخاب نمی‌شود.",
+                        "waiting_cargo_dropdown", screen)
+                }
+                return
+            }
+
+            val cargoListVisible = isCargoSelectionListVisible(nodes, normalizedScreen)
+            if (!prefs.getBoolean("cargo_option_clicked", false)) {
+                if (!cargoListVisible) {
+                    setStatus("فرمان بازکردن «ثبت کالا» ارسال شد؛ هنوز فهرست بارها قابل مشاهده نیست.",
+                        "waiting_cargo_list", screen)
+                    return
+                }
+
+                val excluded = listOf(
+                    "ثبت کالا", "ارزش کالا", "ادامه", "مرحله بعد", "ذخیره",
+                    "ذخیره کالا", "ثبت", "انصراف", "بازگشت", "لغو"
+                ).map(::normalize).toSet()
+                val options = nodes.asSequence()
+                    .filter { node ->
+                        if (!node.isVisibleToUser || !node.isEnabled || node.isEditable) return@filter false
+                        val label = normalize(nodeText(node)).trim()
+                        if (label.isBlank() || label in excluded || label.length > 100) return@filter false
+                        var selectable = node.isClickable
+                        var parent = node.parent
+                        var depth = 0
+                        while (!selectable && parent != null && depth < 6) {
+                            selectable = parent.isVisibleToUser && parent.isEnabled && parent.isClickable
+                            parent = parent.parent
+                            depth++
+                        }
+                        selectable
+                    }
+                    .distinctBy { normalize(nodeText(it)).trim() }
+                    .toList()
+
+                val chosen = options.shuffled().firstOrNull { performClick(it) }
+                if (chosen != null) {
+                    val chosenLabel = nodeText(chosen).trim()
+                    prefs.edit().putBoolean("cargo_option_clicked", true)
+                        .putString("selected_cargo", chosenLabel).apply()
+                    setStatus("بار «" + chosenLabel +
+                        "» به‌صورت تصادفی انتخاب شد؛ منتظر بسته‌شدن فهرست و نمایش انتخاب هستم.",
+                        "cargo_option_tapped", screen)
+                } else {
+                    setStatus("فهرست بارها باز است، اما گزینه قابل انتخابی شناسایی نشد؛ انتخاب تصادفی انجام نشد.",
+                        "waiting_cargo_options", screen)
+                }
+                return
+            }
+
+            if (cargoListVisible) {
+                setStatus("گزینه بار لمس شده، اما فهرست هنوز باز است؛ تا بسته‌شدن فهرست انتخاب تأیید نمی‌شود.",
+                    "cargo_waiting_list_close", screen)
+                return
+            }
+
+            val selectedCargo = prefs.getString("selected_cargo", "").orEmpty()
+            if (selectedCargo.isBlank() || !containsPhrase(normalizedScreen, selectedCargo)) {
+                setStatus("فهرست بسته شده، اما نمایش بار انتخاب‌شده تأیید نشد؛ ورود ارزش کالا متوقف است.",
+                    "cargo_selection_not_confirmed", screen)
+                return
+            }
+
+            prefs.edit().putBoolean("cargo_selected", true)
+                .putString("stage", "cargo_selected_value_pending").apply()
+            setStatus("بار «" + selectedCargo +
+                "» در صفحه نمایش داده شد؛ انتخاب تأیید شد و اکنون کادر ارزش کالا تکمیل می‌شود.",
+                "cargo_selected_value_pending", screen)
+            return
         }
 
         // If the driver was already selected before automation reached this page, infer that state.
@@ -983,6 +1074,22 @@ android.util.Log.i("BarbargAutoService",
             nodes,
             listOf("ادامه", "ادامه فرایند", "ادامه فرآیند", "مرحله بعد", "بعدی")
         )
+    }
+
+    private fun isCargoSelectionListVisible(
+        nodes: List<AccessibilityNodeInfo>,
+        screen: String
+    ): Boolean {
+        val listMarkers = listOf("فهرست بارها", "فهرست بار ها", "لیست بارها", "لیست بار ها")
+        if (listMarkers.any { containsPhrase(screen, it) }) return true
+        val listContainerMarkers = listOf(
+            "listview", "abslistview", "recyclerview", "alertdialog", "popupwindow"
+        )
+        return nodes.any { node ->
+            if (!node.isVisibleToUser) return@any false
+            val className = node.className?.toString()?.lowercase().orEmpty()
+            listContainerMarkers.any { marker -> className.contains(marker) }
+        }
     }
 
     private fun isPlateSelectionListVisible(nodes: List<AccessibilityNodeInfo>): Boolean {
