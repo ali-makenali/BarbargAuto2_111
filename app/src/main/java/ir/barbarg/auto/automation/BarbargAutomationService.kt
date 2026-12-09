@@ -249,6 +249,7 @@ android.util.Log.i("BarbargAutoService",
 
         val driverName = payload.optString("DriverName")
         val driverCode = payload.optString("DriverNationalCode")
+        val driverPlate = payload.optString("DriverPlate")
         if (workflowStep == 4) {
             if (!prefs.getBoolean("plate_dropdown_opened", false)) {
                 if (clickDropdownLabel(nodes, listOf("انتخاب پلاک"))) {
@@ -265,36 +266,26 @@ android.util.Log.i("BarbargAutoService",
 
             if (!prefs.getBoolean("plate_selected", false)) {
                 if (!prefs.getBoolean("plate_option_clicked", false)) {
-                    // Each driver has one plate. Tap the first visible selectable option.
-                    val firstVisiblePlate = nodes.asSequence()
-                        .filter { node ->
-                            if (!node.isVisibleToUser) return@filter false
-                            val label = normalize(nodeText(node)).trim()
-                            if (label.isBlank() || label in listOf(
-                                    normalize("انتخاب پلاک"), normalize("پلاک"),
-                                    normalize("ادامه"), normalize("مرحله بعد")
-                                )) return@filter false
-                            var selectable = node.isClickable && node.isEnabled
-                            var parent = node.parent
-                            var depth = 0
-                            while (!selectable && parent != null && depth < 6) {
-                                selectable = parent.isVisibleToUser && parent.isEnabled && parent.isClickable
-                                parent = parent.parent
-                                depth++
-                            }
-                            selectable
-                        }
-                        .firstOrNull { performClick(it) }
-
-                    if (firstVisiblePlate != null) {
+                    // Match the saved driver's plate just as the driver list is
+                    // matched by DriverName / DriverNationalCode. Never tap the
+                    // first arbitrary row: the list may contain multiple vehicles.
+                    if (driverPlate.isBlank()) {
+                        setStatus("شماره پلاک برای راننده در اطلاعات پروژه ثبت نشده است؛ از انتخاب تصادفی پلاک جلوگیری شد.",
+                            "missing_driver_plate", screen)
+                        return
+                    }
+                    val matchingPlate = tryClickPlateValue(nodes, driverPlate)
+                    if (matchingPlate != null) {
                         prefs.edit().putBoolean("plate_option_clicked", true)
-                            .putString("selected_plate", nodeText(firstVisiblePlate)).apply()
-                        setStatus("گزینه پلاک لمس شد؛ هنوز انتخاب نهایی محسوب نمی‌شود. منتظر نمایان شدن دکمه «ادامه» هستم.",
+                            .putString("selected_plate", matchingPlate).apply()
+                        setStatus("پلاک ثبت‌شده راننده «" + matchingPlate +
+                            "» از فهرست انتخاب شد؛ اکنون بسته‌شدن فهرست و نمایان‌شدن دکمه «ادامه» را بررسی می‌کنم.",
                             "plate_option_tapped_waiting_continue", screen)
                         return
                     }
-                    setStatus("فهرست «انتخاب پلاک» باز است، اما گزینه قابل انتخابی دیده نمی‌شود؛ منتظر بارگذاری فهرست هستم.",
-                        "waiting_visible_plate_option", screen)
+                    setStatus("فهرست پلاک باز است، اما پلاک ثبت‌شده راننده (" + driverPlate +
+                        ") در گزینه‌های قابل مشاهده پیدا نشد؛ انتخاب تصادفی انجام نمی‌شود.",
+                        "waiting_matching_plate", screen)
                     return
                 }
 
@@ -1103,6 +1094,38 @@ android.util.Log.i("BarbargAutoService",
             it.isVisibleToUser && normalize(nodeText(it)).contains(expected)
         } ?: return false
         return performClick(node)
+    }
+
+    /**
+     * Match the driver's saved plate against visible list entries, using the
+     * same exact-value-first strategy used for driver name / national code.
+     * Separators and Persian/Arabic digits are normalized before comparison.
+     */
+    private fun tryClickPlateValue(
+        nodes: List<AccessibilityNodeInfo>,
+        plateValue: String
+    ): String? {
+        val expected = compactPlateValue(plateValue)
+        if (expected.isBlank()) return null
+        val candidates = nodes.filter { node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@filter false
+            val actual = compactPlateValue(nodeText(node))
+            actual.isNotBlank() && (actual == expected || actual.contains(expected))
+        }.sortedByDescending { node ->
+            val actual = compactPlateValue(nodeText(node))
+            (if (actual == expected) 100 else 0) +
+                (if (node.isClickable) 20 else 0) +
+                (if (node.className?.toString()?.contains("Text", true) == true) 5 else 0)
+        }
+        for (candidate in candidates) {
+            if (performClick(candidate)) return nodeText(candidate).ifBlank { plateValue }
+        }
+        return null
+    }
+
+    private fun compactPlateValue(value: String): String {
+        return normalize(value).filter { it.isLetterOrDigit() }
+            .removePrefix("ایران")
     }
 
     private fun tryClickValue(nodes: List<AccessibilityNodeInfo>, value: String): Boolean {
