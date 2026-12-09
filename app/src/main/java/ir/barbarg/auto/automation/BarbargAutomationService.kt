@@ -1276,7 +1276,7 @@ android.util.Log.i("BarbargAutoService",
         }
         if (target.width() <= 0 || target.height() <= 0) return false
         val density = resources.displayMetrics.density
-        val x = (target.left + (24f * density)).coerceAtMost(target.right - 1).toFloat()
+        val x = (target.left.toFloat() + (24f * density)).coerceAtMost((target.right - 1).toFloat())
         val y = target.exactCenterY()
         if (android.os.Build.VERSION.SDK_INT < 24) return false
         return try {
