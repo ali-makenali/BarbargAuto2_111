@@ -454,7 +454,7 @@ android.util.Log.i("BarbargAutoService",
             prefs.getBoolean("new_cargo_clicked", false) &&
             !prefs.getBoolean("cargo_selected", false)) {
             if (!prefs.getBoolean("cargo_dropdown_opened", false)) {
-                if (clickTopmostDropdownLabel(nodes, listOf("ثبت کالا"))) {
+                if (clickTopmostDropdownLabel(nodes, listOf("ثبت کالاها", "ثبت کالا ها", "ثبت کالا"))) {
                     prefs.edit().putBoolean("cargo_dropdown_opened", true)
                         .putString("stage", "cargo_dropdown_opening").apply()
                     setStatus("فلش مقابل «ثبت کالا» لمس شد؛ منتظر بازشدن فهرست کالاها هستم.",
@@ -469,7 +469,7 @@ android.util.Log.i("BarbargAutoService",
             val cargoListVisible = isCargoSelectionListVisible(nodes, normalizedScreen)
             if (!prefs.getBoolean("cargo_option_clicked", false)) {
                 val excluded = listOf(
-                    "ثبت کالا", "ارزش کالا", "ادامه", "مرحله بعد", "ذخیره",
+                    "ثبت کالا", "ثبت کالاها", "ثبت کالا ها", "ارزش کالا", "ادامه", "مرحله بعد", "ذخیره",
                     "ذخیره کالا", "ثبت", "انصراف", "بازگشت", "لغو",
                     "نام کالا", "انتخاب کالا", "کالا"
                 ).map(::normalize).toSet()
@@ -478,8 +478,10 @@ android.util.Log.i("BarbargAutoService",
                 // WebView popup without ListView/RecyclerView accessibility classes.
                 // In that case, identify options by their clickable nodes below the
                 // UPPER "ثبت کالا" control and above the value field.
+                val cargoDropdownLabels = listOf("ثبت کالاها", "ثبت کالا ها", "ثبت کالا")
+                    .map(::normalize).toSet()
                 val upperCargoLabel = nodes.filter { node ->
-                    node.isVisibleToUser && normalize(nodeText(node)).trim() == normalize("ثبت کالا")
+                    node.isVisibleToUser && normalize(nodeText(node)).trim() in cargoDropdownLabels
                 }.minByOrNull {
                     android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
                 }
@@ -1241,29 +1243,37 @@ android.util.Log.i("BarbargAutoService",
      * Always target only the uppermost visible occurrence (the one with the
      * dropdown arrow). Never fall through to the lower duplicate.
      */
+    /**
+     * The official cargo form may expose the upper dropdown as either
+     * «ثبت کالاها», «ثبت کالا ها» or «ثبت کالا». Select the uppermost
+     * occurrence only; the lower duplicate is the submit button.
+     *
+     * The UI places the arrow at the RIGHT end of this row, opposite the
+     * Persian label. Prefer an exposed arrow/image node in that area and
+     * otherwise tap a point near the row's right edge.
+     */
     private fun clickTopmostDropdownLabel(
         nodes: List<AccessibilityNodeInfo>,
         labels: List<String>
     ): Boolean {
-        val expected = labels.map(::normalize)
+        val expected = labels.map(::normalize).toSet()
         val topmost = nodes.filter { node ->
-            if (!node.isVisibleToUser || !node.isEnabled) return@filter false
-            normalize(nodeText(node)).trim() in expected
+            node.isVisibleToUser && node.isEnabled &&
+                normalize(nodeText(node)).trim() in expected
         }.minByOrNull {
             android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
         } ?: return false
 
-        // RTL cargo row: title is on the right; its dropdown icon is at the
-        // opposite (left) end of the SAME horizontal row. Do not tap the
-        // label or the row center, since that can miss the icon entirely.
         val labelRect = android.graphics.Rect().also { topmost.getBoundsInScreen(it) }
-        var row: AccessibilityNodeInfo? = topmost.parent
+        var rowNode: AccessibilityNodeInfo? = null
         var rowRect: android.graphics.Rect? = null
+        var row: AccessibilityNodeInfo? = topmost.parent
         var depth = 0
         while (row != null && depth < 8) {
             val bounds = android.graphics.Rect().also { row!!.getBoundsInScreen(it) }
             if (row!!.isVisibleToUser && bounds.width() >= labelRect.width() * 2 &&
                 bounds.height() >= labelRect.height() && bounds.height() <= labelRect.height() * 5) {
+                rowNode = row
                 rowRect = bounds
                 break
             }
@@ -1275,10 +1285,44 @@ android.util.Log.i("BarbargAutoService",
             it.set(0, labelRect.top, resources.displayMetrics.widthPixels, labelRect.bottom)
         }
         if (target.width() <= 0 || target.height() <= 0) return false
+
+        // Some WebView versions expose the chevron as a separate ImageView or
+        // ImageButton. It must be on the RIGHT of the label and inside this row.
+        val iconHints = listOf("arrow", "chevron", "expand", "dropdown", "drop down",
+            "down", "فلش", "بازکردن", "باز کن", "کشویی")
+        val iconCandidates = nodes.asSequence()
+            .filter { node ->
+                if (node === topmost || !node.isVisibleToUser || !node.isEnabled) return@filter false
+                val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                if (!target.contains(rect) || rect.centerX() <= labelRect.centerX()) return@filter false
+                val className = node.className?.toString()?.lowercase().orEmpty()
+                val description = normalize(nodeText(node))
+                val iconLike = className.contains("imagebutton") ||
+                    className.contains("imageview") ||
+                    className.contains("spinner") ||
+                    iconHints.any { description.contains(normalize(it)) }
+                iconLike && (node.isClickable || className.contains("image"))
+            }
+            .sortedByDescending {
+                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.centerX()
+            }
+            .toList()
+
+        for (icon in iconCandidates) {
+            if (performClick(icon)) return true
+        }
+
         val density = resources.displayMetrics.density
-        val x = (target.left.toFloat() + (24f * density)).coerceAtMost((target.right - 1).toFloat())
+        val x = (target.right.toFloat() - (24f * density))
+            .coerceAtLeast((target.left + 1).toFloat())
+            .coerceAtMost((target.right - 1).toFloat())
         val y = target.exactCenterY()
-        if (android.os.Build.VERSION.SDK_INT < 24) return false
+        android.util.Log.i(
+            "BarbargAutoService",
+            "CARGO_DROPDOWN label=${nodeText(topmost)} labelBounds=$labelRect " +
+                "rowBounds=$target iconCandidates=${iconCandidates.size} tapSide=RIGHT"
+        )
+        if (Build.VERSION.SDK_INT < 24) return false
         return try {
             val path = Path().apply { moveTo(x, y) }
             val gesture = GestureDescription.Builder()
