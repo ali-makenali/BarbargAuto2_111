@@ -265,14 +265,19 @@ android.util.Log.i("BarbargAutoService",
 
             if (!prefs.getBoolean("plate_selected", false)) {
                 if (!prefs.getBoolean("plate_option_clicked", false)) {
-                    // Each driver has one plate. Tap the first visible selectable option.
-                    val firstVisiblePlate = nodes.asSequence()
+                    // Randomly choose one of the visible, enabled plate options.
+                    // Exclude the dropdown title and navigation controls. Keep the
+                    // existing confirmation gate: the list must close and Continue
+                    // must become visible before the selection is accepted.
+                    val visiblePlateOptions = nodes.asSequence()
                         .filter { node ->
                             if (!node.isVisibleToUser) return@filter false
                             val label = normalize(nodeText(node)).trim()
                             if (label.isBlank() || label in listOf(
                                     normalize("انتخاب پلاک"), normalize("پلاک"),
-                                    normalize("ادامه"), normalize("مرحله بعد")
+                                    normalize("ادامه"), normalize("مرحله بعد"),
+                                    normalize("انتخاب خودرو"), normalize("فهرست خودروها"),
+                                    normalize("فهرست خودرو ها")
                                 )) return@filter false
                             var selectable = node.isClickable && node.isEnabled
                             var parent = node.parent
@@ -284,12 +289,19 @@ android.util.Log.i("BarbargAutoService",
                             }
                             selectable
                         }
+                        .distinctBy { normalize(nodeText(it)).trim() }
+                        .toList()
+
+                    val randomPlate = visiblePlateOptions
+                        .shuffled()
                         .firstOrNull { performClick(it) }
 
-                    if (firstVisiblePlate != null) {
+                    if (randomPlate != null) {
+                        val chosenPlate = nodeText(randomPlate).trim()
                         prefs.edit().putBoolean("plate_option_clicked", true)
-                            .putString("selected_plate", nodeText(firstVisiblePlate)).apply()
-                        setStatus("گزینه پلاک لمس شد؛ هنوز انتخاب نهایی محسوب نمی‌شود. منتظر نمایان شدن دکمه «ادامه» هستم.",
+                            .putString("selected_plate", chosenPlate).apply()
+                        setStatus("پلاک «" + chosenPlate +
+                            "» به‌صورت تصادفی از فهرست انتخاب شد؛ منتظر بسته‌شدن فهرست و نمایان‌شدن دکمه «ادامه» هستم.",
                             "plate_option_tapped_waiting_continue", screen)
                         return
                     }
