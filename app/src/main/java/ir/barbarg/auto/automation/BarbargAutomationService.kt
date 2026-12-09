@@ -202,6 +202,7 @@ android.util.Log.i("BarbargAutoService",
                     .putBoolean("plate_dropdown_opened", false)
                     .putBoolean("plate_selected", false)
                     .putBoolean("plate_option_clicked", false)
+                    .putBoolean("plate_list_close_attempted", false)
                     .putBoolean("vehicle_selected", false)
                     .putBoolean("driver_dropdown_opened", false)
                     .putBoolean("driver_selected", false)
@@ -297,25 +298,40 @@ android.util.Log.i("BarbargAutoService",
                     return
                 }
 
-                // The plate list is shown in a modal dialog on some official-app
-                // versions. The Continue button may be visible behind that dialog,
-                // but is not exposed by the active accessibility window until the
-                // vehicle-list dialog is dismissed. Close only that known dialog,
-                // then re-read the underlying page on the next watchdog cycle.
-                if (containsPhrase(normalizedScreen, "فهرست خودروها") ||
-                    containsPhrase(normalizedScreen, "فهرست خودرو ها")) {
-                    val dismissed = performGlobalAction(GLOBAL_ACTION_BACK)
-                    setStatus(
-                        if (dismissed) "گزینه پلاک لمس شد؛ پنجره «فهرست خودروها» بسته شد. اکنون دکمه «ادامه» را در صفحه اصلی بررسی می‌کنم."
-                        else "گزینه پلاک لمس شد، اما پنجره «فهرست خودروها» هنوز باز است؛ منتظر بسته‌شدن پنجره هستم.",
-                        "plate_dismissing_vehicle_dialog",
-                        screen
-                    )
+                // A tapped option is not a confirmed selection while the plate
+                // chooser/modal is still present. Dismiss the known vehicle-list
+                // dialog once, then wait for a fresh accessibility-tree snapshot.
+                val plateListTitleVisible =
+                    containsPhrase(normalizedScreen, "فهرست خودروها") ||
+                    containsPhrase(normalizedScreen, "فهرست خودرو ها")
+                if (plateListTitleVisible) {
+                    if (!prefs.getBoolean("plate_list_close_attempted", false)) {
+                        val dismissed = performGlobalAction(GLOBAL_ACTION_BACK)
+                        prefs.edit().putBoolean("plate_list_close_attempted", true).apply()
+                        setStatus(
+                            if (dismissed) "گزینه پلاک لمس شد؛ فرمان بستن فهرست ارسال شد. تا بسته‌شدن واقعی فهرست، انتخاب تأیید نمی‌شود."
+                            else "گزینه پلاک لمس شد، اما فهرست هنوز باز است؛ منتظر بسته‌شدن آن هستم.",
+                            "plate_dismissing_vehicle_dialog",
+                            screen
+                        )
+                    } else {
+                        setStatus("فهرست پلاک هنوز باز است؛ انتخاب نهایی و رفتن به مرحله بعد متوقف می‌ماند.",
+                            "plate_waiting_list_close", screen)
+                    }
                     return
                 }
 
-                // A plate is considered selected only once the Continue control
-                // is actually visible in the current accessibility viewport.
+                // Also detect native list/dialog containers that do not expose a
+                // Persian title. Never mistake a Continue control behind an open
+                // chooser for confirmation.
+                if (isPlateSelectionListVisible(nodes)) {
+                    setStatus("فهرست انتخاب پلاک هنوز باز است؛ منتظر بسته‌شدن فهرست هستم. انتخاب تأیید نمی‌شود.",
+                        "plate_waiting_list_close", screen)
+                    return
+                }
+
+                // Confirmation requires BOTH a closed chooser and a visible,
+                // enabled Continue control in the current accessibility viewport.
                 if (!hasVisibleContinue(nodes)) {
                     if (scrollToBottom(nodes)) {
                         setStatus("گزینه پلاک لمس شده؛ صفحه به پایین پیمایش شد تا دکمه «ادامه» نمایان شود.",
@@ -327,8 +343,10 @@ android.util.Log.i("BarbargAutoService",
                     return
                 }
 
-                prefs.edit().putBoolean("plate_selected", true).apply()
-                setStatus("دکمه «ادامه» نمایان شد؛ انتخاب پلاک تأیید شد و اکنون ادامه می‌دهم.",
+                prefs.edit().putBoolean("plate_selected", true)
+                    .putBoolean("plate_list_close_attempted", false)
+                    .apply()
+                setStatus("فهرست پلاک بسته است و دکمه «ادامه» نمایان شد؛ انتخاب پلاک تأیید شد و اکنون ادامه می‌دهم.",
                     "plate_confirmed_continue_visible", screen)
                 // Continue below and click the now-visible button.
             }
@@ -953,6 +971,17 @@ android.util.Log.i("BarbargAutoService",
             nodes,
             listOf("ادامه", "ادامه فرایند", "ادامه فرآیند", "مرحله بعد", "بعدی")
         )
+    }
+
+    private fun isPlateSelectionListVisible(nodes: List<AccessibilityNodeInfo>): Boolean {
+        val listContainerMarkers = listOf(
+            "listview", "abslistview", "recyclerview", "alertdialog", "popupwindow"
+        )
+        return nodes.any { node ->
+            if (!node.isVisibleToUser) return@any false
+            val className = node.className?.toString()?.lowercase().orEmpty()
+            listContainerMarkers.any { marker -> className.contains(marker) }
+        }
     }
 
     private fun hasVisibleContinue(nodes: List<AccessibilityNodeInfo>): Boolean {
