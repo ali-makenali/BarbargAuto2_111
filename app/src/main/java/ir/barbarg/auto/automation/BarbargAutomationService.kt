@@ -457,7 +457,7 @@ android.util.Log.i("BarbargAutoService",
                 if (clickDropdownLabel(nodes, listOf("ثبت کالا"))) {
                     prefs.edit().putBoolean("cargo_dropdown_opened", true)
                         .putString("stage", "cargo_dropdown_opening").apply()
-                    setStatus("فلش مقابل «ثبت کالا» لمس شد؛ منتظر بازشدن فهرست بارها هستم.",
+                    setStatus("فلش مقابل «ثبت کالا» لمس شد؛ منتظر بازشدن فهرست کالاها هستم.",
                         "opening_cargo_list", screen)
                 } else {
                     setStatus("کنترل کشویی «ثبت کالا» پیدا نشد؛ تا بازشدن فهرست هیچ باری انتخاب نمی‌شود.",
@@ -469,7 +469,7 @@ android.util.Log.i("BarbargAutoService",
             val cargoListVisible = isCargoSelectionListVisible(nodes, normalizedScreen)
             if (!prefs.getBoolean("cargo_option_clicked", false)) {
                 if (!cargoListVisible) {
-                    setStatus("فرمان بازکردن «ثبت کالا» ارسال شد؛ هنوز فهرست بارها قابل مشاهده نیست.",
+                    setStatus("فرمان بازکردن «ثبت کالا» ارسال شد؛ هنوز فهرست کالاها قابل مشاهده نیست.",
                         "waiting_cargo_list", screen)
                     return
                 }
@@ -505,7 +505,7 @@ android.util.Log.i("BarbargAutoService",
                         "» به‌صورت تصادفی انتخاب شد؛ منتظر بسته‌شدن فهرست و نمایش انتخاب هستم.",
                         "cargo_option_tapped", screen)
                 } else {
-                    setStatus("فهرست بارها باز است، اما گزینه قابل انتخابی شناسایی نشد؛ انتخاب تصادفی انجام نشد.",
+                    setStatus("فهرست کالاها باز است، اما گزینه قابل انتخابی شناسایی نشد؛ انتخاب تصادفی انجام نشد.",
                         "waiting_cargo_options", screen)
                 }
                 return
@@ -1080,7 +1080,7 @@ android.util.Log.i("BarbargAutoService",
         nodes: List<AccessibilityNodeInfo>,
         screen: String
     ): Boolean {
-        val listMarkers = listOf("فهرست بارها", "فهرست بار ها", "لیست بارها", "لیست بار ها")
+        val listMarkers = listOf("فهرست کالاها", "فهرست کالا ها", "لیست کالاها", "لیست کالا ها")
         if (listMarkers.any { containsPhrase(screen, it) }) return true
         val listContainerMarkers = listOf(
             "listview", "abslistview", "recyclerview", "alertdialog", "popupwindow"
