@@ -498,7 +498,10 @@ android.util.Log.i("BarbargAutoService",
                 val excluded = listOf(
                     "ثبت کالا", "ثبت کالاها", "ثبت کالا ها", "ارزش کالا", "ادامه", "مرحله بعد", "ذخیره",
                     "ذخیره کالا", "ثبت", "انصراف", "بازگشت", "لغو",
-                    "نام کالا", "انتخاب کالا", "کالا"
+                    "نام کالا", "انتخاب کالا", "کالا",
+                    // The red empty-state message on the collapsed form is NOT a cargo option.
+                    "هنوز کالایی ثبت نشده است", "هنوز کالایی ثبت نشده",
+                    "هیچ کالایی ثبت نشده است", "لیست کالاها خالی است"
                 ).map(::normalize).toSet()
 
                 // Some versions of the official app render the dropdown as a
@@ -551,7 +554,13 @@ android.util.Log.i("BarbargAutoService",
                     return
                 }
 
-                val chosen = options.shuffled().firstOrNull { performClick(it) }
+                val chosen = options.shuffled().firstOrNull { candidate ->
+                    val candidateLabel = normalize(nodeText(candidate)).trim()
+                    candidateLabel.isNotBlank() &&
+                        !candidateLabel.contains(normalize("ثبت نشده")) &&
+                        !candidateLabel.contains(normalize("ارزش کالا")) &&
+                        tapNodeCenter(candidate)
+                }
                 if (chosen != null) {
                     val chosenLabel = nodeText(chosen).trim()
                     prefs.edit().putBoolean("cargo_option_clicked", true)
@@ -573,7 +582,10 @@ android.util.Log.i("BarbargAutoService",
             }
 
             val selectedCargo = prefs.getString("selected_cargo", "").orEmpty()
-            if (selectedCargo.isBlank() || !containsPhrase(normalizedScreen, selectedCargo)) {
+            if (selectedCargo.isBlank() ||
+                selectedCargo.contains("ثبت نشده") ||
+                normalize(selectedCargo).contains(normalize("ارزش کالا")) ||
+                !containsPhrase(normalizedScreen, selectedCargo)) {
                 setStatus("فهرست بسته شده، اما نمایش بار انتخاب‌شده تأیید نشد؛ ورود ارزش کالا متوقف است.",
                     "cargo_selection_not_confirmed", screen)
                 return
@@ -1418,12 +1430,17 @@ android.util.Log.i("BarbargAutoService",
             }
             .toList()
 
+        // Gesture-tap the icon's own bounds. Do not call performClick here:
+        // performClick walks up ancestors and can activate the whole card or
+        // another control instead of the small dropdown arrow.
         for (icon in iconCandidates) {
-            if (performClick(icon)) return true
+            if (tapNodeCenter(icon)) return true
         }
 
-        val density = resources.displayMetrics.density
-        val x = (target.left.toFloat() + (24f * density))
+        // Screenshot layout: the down-arrow sits near the left edge of the
+        // full-width row, about one tenth of the row width from its left edge.
+        // A proportional coordinate is more stable than a fixed dp offset.
+        val x = (target.left.toFloat() + target.width() * 0.105f)
             .coerceAtLeast((target.left + 1).toFloat())
             .coerceAtMost((target.right - 1).toFloat())
         val y = target.exactCenterY()
