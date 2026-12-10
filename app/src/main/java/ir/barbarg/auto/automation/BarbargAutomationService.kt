@@ -473,129 +473,136 @@ android.util.Log.i("BarbargAutoService",
             return
         }
 
-        // Cargo selection is a two-phase dropdown interaction:
-        // open the "ثبت کالا" control (including its down-arrow parent), then
-        // choose one real option from the expanded list. Only after the list
-        // closes and the selected label is visible do we fill the value field.
+        if (prefs.getInt("workflow_step", 1) == 60 &&
+            !prefs.getBoolean("cargo_selected", false) &&
+            !containsPhrase(normalizedScreen, "مشخصات کالا") &&
+            (containsPhrase(normalizedScreen, "هنوز کالایی ثبت نشده") ||
+                containsPhrase(normalizedScreen, "هیچ کالایی ثبت نشده"))) {
+            nodes.forEachIndexed { index, node ->
+                if (!node.isVisibleToUser || !node.isEnabled || !node.isEditable) return@forEachIndexed
+                val label = normalize(fieldLabel(nodes, index, node) + " " +
+                    node.contentDescription?.toString().orEmpty())
+                if (label.contains(normalize("ارزش کالا")) &&
+                    node.text?.toString()?.isNotBlank() == true) {
+                    setTextAndVerify(node, "")
+                }
+            }
+        }
+
+        // Cargo entry in the official app is a DETAILS DIALOG, not a ready-made
+        // list. The arrow opens «مشخصات کالا»; fill its required controls,
+        // select the exact saved package type, tap «افزودن کالا», then wait
+        // until the dialog closes and the cargo name is shown on the main page.
         if (prefs.getInt("workflow_step", 1) == 60 &&
             prefs.getBoolean("new_cargo_clicked", false) &&
             !prefs.getBoolean("cargo_selected", false)) {
+
+            val cargoName = payload.optString("GoodName").trim()
+            val packageName = payload.optString("PackingTypeName").trim()
+            val cargoDialogVisible =
+                containsPhrase(normalizedScreen, "مشخصات کالا") &&
+                    containsPhrase(normalizedScreen, "افزودن کالا")
+
             if (!prefs.getBoolean("cargo_dropdown_opened", false)) {
                 if (clickTopmostDropdownLabel(nodes, listOf("ثبت کالاها", "ثبت کالا ها", "ثبت کالا"))) {
                     prefs.edit().putBoolean("cargo_dropdown_opened", true)
-                        .putString("stage", "cargo_dropdown_opening").apply()
-                    setStatus("فلش مقابل «ثبت کالا» لمس شد؛ منتظر بازشدن فهرست کالاها هستم.",
-                        "opening_cargo_list", screen)
+                        .putString("stage", "cargo_details_dialog_opening").apply()
+                    setStatus("آیکون فلش لمس شد؛ منتظر پنجره «مشخصات کالا» هستم.",
+                        "opening_cargo_details_dialog", screen)
                 } else {
-                    setStatus("کنترل کشویی «ثبت کالا» پیدا نشد؛ تا بازشدن فهرست هیچ باری انتخاب نمی‌شود.",
-                        "waiting_cargo_dropdown", screen)
+                    setStatus("آیکون فلشِ سمت چپ عنوان «ثبت کالا» پیدا نشد؛ هیچ فیلدی تکمیل نمی‌شود.",
+                        "waiting_cargo_details_arrow", screen)
                 }
                 return
             }
 
-            val cargoListVisible = isCargoSelectionListVisible(nodes, normalizedScreen)
-            if (!prefs.getBoolean("cargo_option_clicked", false)) {
-                val excluded = listOf(
-                    "ثبت کالا", "ثبت کالاها", "ثبت کالا ها", "ارزش کالا", "ادامه", "مرحله بعد", "ذخیره",
-                    "ذخیره کالا", "ثبت", "انصراف", "بازگشت", "لغو",
-                    "نام کالا", "انتخاب کالا", "کالا",
-                    // The red empty-state message on the collapsed form is NOT a cargo option.
-                    "هنوز کالایی ثبت نشده است", "هنوز کالایی ثبت نشده",
-                    "هیچ کالایی ثبت نشده است", "لیست کالاها خالی است"
-                ).map(::normalize).toSet()
-
-                // Some versions of the official app render the dropdown as a
-                // WebView popup without ListView/RecyclerView accessibility classes.
-                // In that case, identify options by their clickable nodes below the
-                // UPPER "ثبت کالا" control and above the value field.
-                val cargoDropdownLabels = listOf("ثبت کالاها", "ثبت کالا ها", "ثبت کالا")
-                    .map(::normalize).toSet()
-                val upperCargoLabel = nodes.filter { node ->
-                    node.isVisibleToUser && normalize(nodeText(node)).trim() in cargoDropdownLabels
-                }.minByOrNull {
-                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
-                }
-                val cargoTop = upperCargoLabel?.let {
-                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.bottom
-                } ?: -1
-                val valueTop = nodes.filter { node ->
-                    node.isVisibleToUser && normalize(nodeText(node)).contains(normalize("ارزش کالا"))
-                }.minOfOrNull {
-                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
-                } ?: Int.MAX_VALUE
-
-                val options = nodes.asSequence()
-                    .filter { node ->
-                        if (!node.isVisibleToUser || !node.isEnabled || node.isEditable) return@filter false
-                        val label = normalize(nodeText(node)).trim()
-                        if (label.isBlank() || label in excluded || label.length > 100) return@filter false
-                        val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                        if (cargoTop >= 0 && (rect.centerY() <= cargoTop || rect.top >= valueTop)) return@filter false
-                        var selectable = node.isClickable
-                        var parent = node.parent
-                        var depth = 0
-                        while (!selectable && parent != null && depth < 6) {
-                            selectable = parent.isVisibleToUser && parent.isEnabled && parent.isClickable
-                            parent = parent.parent
-                            depth++
-                        }
-                        selectable
-                    }
-                    .distinctBy { normalize(nodeText(it)).trim() }
-                    .toList()
-
-                if (!cargoListVisible && options.isEmpty()) {
-                    // A gesture dispatch can succeed even when the WebView has not
-                    // expanded. Retry the upper control instead of getting stuck in
-                    // a false "opened" state.
-                    prefs.edit().putBoolean("cargo_dropdown_opened", false).apply()
-                    setStatus("فهرست باز نشد؛ کنترل بالایی «ثبت کالا» دوباره لمس می‌شود.",
-                        "retry_open_cargo_list", screen)
+            if (cargoDialogVisible) {
+                if (cargoName.isBlank() || packageName.isBlank() ||
+                    goodsValue(payload, "WeightKg").isBlank() ||
+                    goodsValue(payload, "Value").isBlank()) {
+                    setStatus("مشخصات ضروری کالا در اطلاعات ذخیره‌شده کامل نیست: نام، نوع بسته‌بندی، وزن/حجم و تعداد باید مقدار داشته باشند.",
+                        "cargo_details_payload_incomplete", screen)
                     return
                 }
 
-                val chosen = options.shuffled().firstOrNull { candidate ->
-                    val candidateLabel = normalize(nodeText(candidate)).trim()
-                    candidateLabel.isNotBlank() &&
-                        !candidateLabel.contains(normalize("ثبت نشده")) &&
-                        !candidateLabel.contains(normalize("ارزش کالا")) &&
-                        tapNodeCenter(candidate)
+                if (!prefs.getBoolean("cargo_pack_dropdown_opened", false)) {
+                    if (clickDropdownLabel(nodes, listOf("بسته بندی (اجباری)", "بسته بندی", "نوع بسته بندی"))) {
+                        prefs.edit().putBoolean("cargo_pack_dropdown_opened", true).apply()
+                        setStatus("فهرست نوع بسته‌بندی باز شد؛ فقط گزینه «" + packageName + "» انتخاب می‌شود.",
+                            "opening_cargo_pack_list", screen)
+                    } else {
+                        setStatus("فهرست «بسته‌بندی» در پنجره مشخصات کالا پیدا نشد؛ کالا اضافه نمی‌شود.",
+                            "cargo_pack_dropdown_not_found", screen)
+                    }
+                    return
                 }
-                if (chosen != null) {
-                    val chosenLabel = nodeText(chosen).trim()
-                    prefs.edit().putBoolean("cargo_option_clicked", true)
-                        .putString("selected_cargo", chosenLabel).apply()
-                    setStatus("بار «" + chosenLabel +
-                        "» به‌صورت تصادفی انتخاب شد؛ منتظر بسته‌شدن فهرست و نمایش انتخاب هستم.",
-                        "cargo_option_tapped", screen)
+
+                if (!prefs.getBoolean("cargo_pack_selected", false)) {
+                    val exactPackageOption = nodes.firstOrNull { node ->
+                        node.isVisibleToUser && node.isEnabled &&
+                            normalize(nodeText(node)).trim() == normalize(packageName)
+                    }
+                    if (exactPackageOption != null && tapNodeCenter(exactPackageOption)) {
+                        prefs.edit().putBoolean("cargo_pack_selected", true).apply()
+                        setStatus("نوع بسته‌بندی دقیقاً «" + packageName + "» انتخاب شد؛ در حال تکمیل سایر مشخصات کالا هستم.",
+                            "cargo_pack_selected", screen)
+                    } else {
+                        setStatus("منتظر گزینه دقیق «" + packageName +
+                            "» در فهرست بسته‌بندی هستم؛ گزینه دیگری به‌صورت تصادفی انتخاب نمی‌شود.",
+                            "waiting_exact_cargo_pack_option", screen)
+                    }
+                    return
+                }
+
+                val fieldResult = fillCargoDetailsDialog(nodes, payload)
+                if (fieldResult.isNotBlank()) {
+                    setStatus(fieldResult, "filling_cargo_details_dialog", screen)
+                    return
+                }
+
+                if (!prefs.getBoolean("cargo_add_clicked", false)) {
+                    if (clickAnyText(nodes, listOf("افزودن کالا"))) {
+                        prefs.edit().putBoolean("cargo_add_clicked", true)
+                            .putString("stage", "cargo_add_submitted").apply()
+                        setStatus("مشخصات کالا تکمیل شد و «افزودن کالا» انتخاب شد؛ منتظر ثبت واقعی کالا در صفحه اصلی هستم.",
+                            "cargo_add_submitted_waiting_confirmation", screen)
+                    } else {
+                        setStatus("فیلدهای ضروری تکمیل شده‌اند، اما دکمه «افزودن کالا» پیدا نشد؛ مرحله ارزش اجرا نمی‌شود.",
+                            "cargo_add_button_not_found", screen)
+                    }
+                    return
+                }
+
+                setStatus("درخواست افزودن کالا ارسال شده، اما پنجره مشخصات هنوز باز است؛ ثبت کالا تأیید نشده است.",
+                    "cargo_add_waiting_dialog_close", screen)
+                return
+            }
+
+            if (prefs.getBoolean("cargo_add_clicked", false)) {
+                val emptyCargoMessage =
+                    containsPhrase(normalizedScreen, "هنوز کالایی ثبت نشده") ||
+                    containsPhrase(normalizedScreen, "هیچ کالایی ثبت نشده")
+                if (cargoName.isNotBlank() && containsPhrase(normalizedScreen, cargoName) &&
+                    !emptyCargoMessage) {
+                    prefs.edit()
+                        .putBoolean("cargo_selected", true)
+                        .putString("selected_cargo", cargoName)
+                        .putInt("workflow_step", 7)
+                        .putString("stage", "cargo_added_value_pending")
+                        .apply()
+                    setStatus("کالای «" + cargoName +
+                        "» به صفحه اصلی اضافه شد و نمایش آن تأیید شد؛ اکنون مرحله ارزش کالا فعال می‌شود.",
+                        "cargo_added_confirmed", screen)
                 } else {
-                    setStatus("فهرست کالاها باز است، اما گزینه قابل انتخابی شناسایی نشد؛ انتخاب تصادفی انجام نشد.",
-                        "waiting_cargo_options", screen)
+                    setStatus("پنجره مشخصات بسته شده، اما نمایش کالای «" + cargoName +
+                        "» در فهرست تأیید نشد؛ ورود ارزش همچنان متوقف است.",
+                        "cargo_add_not_confirmed", screen)
                 }
                 return
             }
 
-            if (cargoListVisible) {
-                setStatus("گزینه بار لمس شده، اما فهرست هنوز باز است؛ تا بسته‌شدن فهرست انتخاب تأیید نمی‌شود.",
-                    "cargo_waiting_list_close", screen)
-                return
-            }
-
-            val selectedCargo = prefs.getString("selected_cargo", "").orEmpty()
-            if (selectedCargo.isBlank() ||
-                selectedCargo.contains("ثبت نشده") ||
-                normalize(selectedCargo).contains(normalize("ارزش کالا")) ||
-                !containsPhrase(normalizedScreen, selectedCargo)) {
-                setStatus("فهرست بسته شده، اما نمایش بار انتخاب‌شده تأیید نشد؛ ورود ارزش کالا متوقف است.",
-                    "cargo_selection_not_confirmed", screen)
-                return
-            }
-
-            prefs.edit().putBoolean("cargo_selected", true)
-                .putString("stage", "cargo_selected_value_pending").apply()
-            setStatus("بار «" + selectedCargo +
-                "» در صفحه نمایش داده شد؛ انتخاب تأیید شد و اکنون کادر ارزش کالا تکمیل می‌شود.",
-                "cargo_selected_value_pending", screen)
+            setStatus("آیکون لمس شده، اما پنجره «مشخصات کالا» هنوز شناسایی نشده است؛ تا شناسایی پنجره، هیچ مقدار دیگری وارد نمی‌شود.",
+                "waiting_cargo_details_dialog", screen)
             return
         }
 
@@ -638,7 +645,8 @@ android.util.Log.i("BarbargAutoService",
             val selectedCargo = prefs.getString("selected_cargo", "").orEmpty()
             val cargoConfirmed = prefs.getBoolean("new_cargo_clicked", false) &&
                 prefs.getBoolean("cargo_dropdown_opened", false) &&
-                prefs.getBoolean("cargo_option_clicked", false) &&
+                prefs.getBoolean("cargo_pack_selected", false) &&
+                prefs.getBoolean("cargo_add_clicked", false) &&
                 prefs.getBoolean("cargo_selected", false) &&
                 selectedCargo.isNotBlank() &&
                 containsPhrase(normalizedScreen, selectedCargo) &&
@@ -726,12 +734,91 @@ android.util.Log.i("BarbargAutoService",
         return hasValueControl
     }
 
+    /**
+     * Fill the four editable controls shown by the official «مشخصات کالا» dialog.
+     * The package selector is handled separately because it is a native dropdown.
+     * The payload keys are the same fields saved in the dashboard.
+     */
+    private fun fillCargoDetailsDialog(
+        nodes: List<AccessibilityNodeInfo>,
+        payload: JSONObject
+    ): String {
+        val goodsName = payload.optString("GoodName").trim()
+        val weight = goodsValue(payload, "WeightKg").trim()
+        val quantity = goodsValue(payload, "Value").trim()
+        val description = goodsValue(payload, "Description").trim()
+
+        val indexedFields = nodes.withIndex().filter { (_, node) ->
+            node.isVisibleToUser && node.isEnabled && node.isEditable
+        }
+        fun semanticLabel(index: Int, node: AccessibilityNodeInfo): String {
+            val hint = if (Build.VERSION.SDK_INT >= 26) {
+                try { node.hintText?.toString().orEmpty() } catch (_: Exception) { "" }
+            } else ""
+            return normalize(
+                hint + " " + node.contentDescription?.toString().orEmpty() + " " +
+                    fieldLabel(nodes, index, node)
+            )
+        }
+
+        val eligible = indexedFields.filter { (index, node) ->
+            val label = semanticLabel(index, node)
+            if (label.contains(normalize("ارزش کالا"))) return@filter false
+            val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+            rect.width() > 0 && rect.height() > 0
+        }
+        fun findField(predicate: (String) -> Boolean): AccessibilityNodeInfo? =
+            eligible.firstOrNull { (index, node) -> predicate(semanticLabel(index, node)) }?.value
+
+        val nameField = findField { it.contains(normalize("نام کالا")) } ?: eligible.getOrNull(0)?.value
+        val weightField = findField { it.contains(normalize("وزن")) || it.contains(normalize("حجم")) }
+            ?: eligible.getOrNull(1)?.value
+        val countField = findField { it.contains(normalize("تعداد")) || it.contains(normalize("مقدار")) }
+            ?: eligible.getOrNull(2)?.value
+        val descriptionField = findField { it.contains(normalize("توضیحات")) || it.contains(normalize("شرح")) }
+
+        if (nameField == null || weightField == null || countField == null) {
+            return "کادرهای نام کالا، وزن/حجم و تعداد در پنجره مشخصات شناسایی نشدند؛ هیچ دکمه‌ای زده نمی‌شود."
+        }
+        if (!setTextAndVerify(nameField, goodsName) ||
+            !setTextAndVerify(weightField, weight) ||
+            !setTextAndVerify(countField, quantity)) {
+            return "حداقل یکی از کادرهای ضروری کالا مقدار را نپذیرفت؛ ثبت کالا متوقف شد."
+        }
+        if (description.isNotBlank() && descriptionField != null) {
+            setTextAndVerify(descriptionField, description)
+        }
+        return ""
+    }
+
+    private fun setTextAndVerify(node: AccessibilityNodeInfo, value: String): Boolean {
+        try {
+            if (normalize(node.text?.toString().orEmpty()) == normalize(value)) return true
+            val args = Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    value
+                )
+            }
+            val applied = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (!applied) return false
+            try { node.refresh() } catch (_: Exception) { }
+            val actual = node.text?.toString().orEmpty()
+            return normalize(actual) == normalize(value)
+        } catch (_: Exception) {
+            return false
+        }
+    }
+
     private fun markCargoEntryOpened(screen: String, reason: String) {
         prefs.edit()
             .putBoolean("new_cargo_clicked", true)
             .putBoolean("cargo_tab_clicked", false)
             .putBoolean("cargo_dropdown_opened", false)
             .putBoolean("cargo_option_clicked", false)
+            .putBoolean("cargo_pack_dropdown_opened", false)
+            .putBoolean("cargo_pack_selected", false)
+            .putBoolean("cargo_add_clicked", false)
             .putBoolean("cargo_selected", false)
             .remove("selected_cargo")
             .putInt("workflow_step", 60)
