@@ -1310,9 +1310,10 @@ android.util.Log.i("BarbargAutoService",
      * «ثبت کالاها», «ثبت کالا ها» or «ثبت کالا». Select the uppermost
      * occurrence only; the lower duplicate is the submit button.
      *
-     * The UI places the arrow at the RIGHT end of this row, opposite the
-     * Persian label. Prefer an exposed arrow/image node in that area and
-     * otherwise tap a point near the row's right edge.
+     * The requested down-arrow is on the LEFT side of the Persian label.
+     * Search visible image/icon nodes inside the same row and to the left
+     * of the label; if the icon is not exposed separately, tap the left edge
+     * of that exact row. Never use the lower duplicate submit control.
      */
     private fun clickTopmostDropdownLabel(
         nodes: List<AccessibilityNodeInfo>,
@@ -1356,7 +1357,7 @@ android.util.Log.i("BarbargAutoService",
             .filter { node ->
                 if (node === topmost || !node.isVisibleToUser || !node.isEnabled) return@filter false
                 val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                if (!target.contains(rect) || rect.centerX() <= labelRect.centerX()) return@filter false
+                if (!target.contains(rect) || rect.centerX() >= labelRect.centerX()) return@filter false
                 val className = node.className?.toString()?.lowercase().orEmpty()
                 val description = normalize(nodeText(node))
                 val iconLike = className.contains("imagebutton") ||
@@ -1375,14 +1376,14 @@ android.util.Log.i("BarbargAutoService",
         }
 
         val density = resources.displayMetrics.density
-        val x = (target.right.toFloat() - (24f * density))
+        val x = (target.left.toFloat() + (24f * density))
             .coerceAtLeast((target.left + 1).toFloat())
             .coerceAtMost((target.right - 1).toFloat())
         val y = target.exactCenterY()
         android.util.Log.i(
             "BarbargAutoService",
             "CARGO_DROPDOWN label=${nodeText(topmost)} labelBounds=$labelRect " +
-                "rowBounds=$target iconCandidates=${iconCandidates.size} tapSide=RIGHT"
+                "rowBounds=$target iconCandidates=${iconCandidates.size} tapSide=LEFT"
         )
         if (Build.VERSION.SDK_INT < 24) return false
         return try {
