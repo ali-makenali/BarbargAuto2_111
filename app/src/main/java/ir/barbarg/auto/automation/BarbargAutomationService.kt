@@ -1387,67 +1387,52 @@ android.util.Log.i("BarbargAutoService",
         } ?: return false
 
         val labelRect = android.graphics.Rect().also { topmost.getBoundsInScreen(it) }
-        var rowNode: AccessibilityNodeInfo? = null
-        var rowRect: android.graphics.Rect? = null
-        var row: AccessibilityNodeInfo? = topmost.parent
-        var depth = 0
-        while (row != null && depth < 8) {
-            val bounds = android.graphics.Rect().also { row!!.getBoundsInScreen(it) }
-            if (row!!.isVisibleToUser && bounds.width() >= labelRect.width() * 2 &&
-                bounds.height() >= labelRect.height() && bounds.height() <= labelRect.height() * 5) {
-                rowNode = row
-                rowRect = bounds
-                break
-            }
-            row = row!!.parent
-            depth++
-        }
+        val screenWidth = resources.displayMetrics.widthPixels
+        val density = resources.displayMetrics.density
+        val verticalSlack = maxOf(labelRect.height() * 2, (48f * density).toInt())
 
-        val target = rowRect ?: android.graphics.Rect().also {
-            it.set(0, labelRect.top, resources.displayMetrics.widthPixels, labelRect.bottom)
-        }
-        if (target.width() <= 0 || target.height() <= 0) return false
-
-        // The screenshot-confirmed down-arrow is LEFT of the Persian label.
-        // Only consider icon nodes on that side and inside the same row.
-        val iconHints = listOf("arrow", "chevron", "expand", "dropdown", "drop down",
-            "down", "فلش", "بازکردن", "باز کن", "کشویی")
+        // The screenshot shows the dropdown arrow on the far LEFT of the
+        // "ثبت کالا" caption. Find only small image controls in that same
+        // horizontal band and in the left 28% of the screen. Do not traverse
+        // clickable ancestors: that can activate the surrounding card or the
+        // lower green submit button instead of the arrow.
         val iconCandidates = nodes.asSequence()
             .filter { node ->
                 if (node === topmost || !node.isVisibleToUser || !node.isEnabled) return@filter false
                 val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                if (!target.contains(rect) || rect.centerX() >= labelRect.centerX()) return@filter false
+                if (rect.width() <= 0 || rect.height() <= 0) return@filter false
+                if (rect.centerX() >= labelRect.centerX() ||
+                    rect.centerX() > screenWidth * 0.28f) return@filter false
+                if (kotlin.math.abs(rect.exactCenterY() - labelRect.exactCenterY()) > verticalSlack) {
+                    return@filter false
+                }
                 val className = node.className?.toString()?.lowercase().orEmpty()
                 val description = normalize(nodeText(node))
                 val iconLike = className.contains("imagebutton") ||
                     className.contains("imageview") ||
                     className.contains("spinner") ||
-                    iconHints.any { description.contains(normalize(it)) }
+                    listOf("arrow", "chevron", "expand", "dropdown", "down", "فلش", "کشویی")
+                        .any { description.contains(normalize(it)) }
                 iconLike && (node.isClickable || className.contains("image"))
             }
-            .sortedByDescending {
-                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.centerX()
+            .sortedBy {
+                val rect = android.graphics.Rect().also { bounds -> it.getBoundsInScreen(bounds) }
+                kotlin.math.abs(rect.exactCenterY() - labelRect.exactCenterY())
             }
             .toList()
 
-        // Gesture-tap the icon's own bounds. Do not call performClick here:
-        // performClick walks up ancestors and can activate the whole card or
-        // another control instead of the small dropdown arrow.
         for (icon in iconCandidates) {
             if (tapNodeCenter(icon)) return true
         }
 
-        // Screenshot layout: the down-arrow sits near the left edge of the
-        // full-width row, about one tenth of the row width from its left edge.
-        // A proportional coordinate is more stable than a fixed dp offset.
-        val x = (target.left.toFloat() + target.width() * 0.105f)
-            .coerceAtLeast((target.left + 1).toFloat())
-            .coerceAtMost((target.right - 1).toFloat())
-        val y = target.exactCenterY()
+        // Fallback derived from the screenshot: the arrow center is at about
+        // 14% of screen width, aligned vertically with the label.
+        val x = (screenWidth * 0.14f).coerceIn(1f, (screenWidth - 1).toFloat())
+        val y = labelRect.exactCenterY()
         android.util.Log.i(
             "BarbargAutoService",
             "CARGO_DROPDOWN label=${nodeText(topmost)} labelBounds=$labelRect " +
-                "rowBounds=$target iconCandidates=${iconCandidates.size} tapSide=LEFT"
+                "iconCandidates=${iconCandidates.size} fallbackX=${x.toInt()} fallbackY=${y.toInt()}"
         )
         if (Build.VERSION.SDK_INT < 24) return false
         return try {
