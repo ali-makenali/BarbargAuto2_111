@@ -594,7 +594,29 @@ android.util.Log.i("BarbargAutoService",
             prefs.edit().putBoolean("driver_selected", true).apply()
         }
 
-        val activeStep = prefs.getInt("workflow_step", 1)
+        var activeStep = prefs.getInt("workflow_step", 1)
+
+        // Recovery guard: an old/stale session can arrive at step 7 (cargo
+        // value) without ever confirming a cargo selection. Rewind to the
+        // cargo dropdown instead of touching the value input.
+        if (activeStep >= 7 && !prefs.getBoolean("cargo_selected", false)) {
+            prefs.edit()
+                .putInt("workflow_step", 60)
+                .putBoolean("new_cargo_clicked", true)
+                .putBoolean("cargo_dropdown_opened", false)
+                .putBoolean("cargo_option_clicked", false)
+                .putBoolean("cargo_selected", false)
+                .remove("selected_cargo")
+                .putString("stage", "cargo_selection_recovery")
+                .apply()
+            activeStep = 60
+            setStatus(
+                "مرحله ارزش بدون انتخاب تأییدشده کالا شناسایی شد؛ روند به فهرست کالا برگشت و ورود ارزش متوقف شد.",
+                "cargo_selection_recovery",
+                screen
+            )
+            return
+        }
 
         // HARD GATE: never inspect or fill the cargo value field until a real
         // cargo option was tapped, the popup closed, and that exact selected
@@ -1374,8 +1396,8 @@ android.util.Log.i("BarbargAutoService",
         }
         if (target.width() <= 0 || target.height() <= 0) return false
 
-        // Some WebView versions expose the chevron as a separate ImageView or
-        // ImageButton. It must be on the RIGHT of the label and inside this row.
+        // The screenshot-confirmed down-arrow is LEFT of the Persian label.
+        // Only consider icon nodes on that side and inside the same row.
         val iconHints = listOf("arrow", "chevron", "expand", "dropdown", "drop down",
             "down", "فلش", "بازکردن", "باز کن", "کشویی")
         val iconCandidates = nodes.asSequence()
