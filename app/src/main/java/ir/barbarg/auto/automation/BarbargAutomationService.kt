@@ -499,6 +499,69 @@ android.util.Log.i("BarbargAutoService",
 
             val cargoName = payload.optString("GoodName").trim()
             val packageName = payload.optString("PackingTypeName").trim()
+
+            // The actual control shown by the official app is a modal titled
+            // «فهرست کالاها» (not «مشخصات کالا»). Choose a visible text row,
+            // never the adjacent delete icon, then wait for the modal to close.
+            val cargoListVisible = containsPhrase(normalizedScreen, "فهرست کالاها") ||
+                containsPhrase(normalizedScreen, "فهرست کالا ها") ||
+                containsPhrase(normalizedScreen, "لیست کالاها") ||
+                containsPhrase(normalizedScreen, "لیست کالا ها")
+            if (cargoListVisible) {
+                val alreadyTapped = prefs.getBoolean("cargo_option_clicked", false)
+                if (!alreadyTapped) {
+                    val excluded = listOf(
+                        "فهرست کالاها", "فهرست کالا ها", "لیست کالاها", "لیست کالا ها",
+                        "ثبت کالا", "ارزش کالا", "حذف", "ادامه", "×"
+                    ).map(::normalize)
+                    val rows = nodes.filter { node ->
+                        if (!node.isVisibleToUser || !node.isEnabled) return@filter false
+                        val label = normalize(nodeText(node)).trim()
+                        if (label.isBlank() || label in excluded ||
+                            label.contains("ارزش") || label.contains("ثبت")) return@filter false
+                        val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                        rect.width() > 0 && rect.height() > 0 &&
+                            (node.isClickable || node.parent?.isClickable == true ||
+                                node.className?.toString()?.contains("TextView", true) == true)
+                    }.distinctBy { normalize(nodeText(it)).trim() }
+                    val chosen = rows.shuffled().firstOrNull { tapNodeCenter(it) }
+                    if (chosen != null) {
+                        val chosenName = nodeText(chosen).trim()
+                        prefs.edit().putBoolean("cargo_option_clicked", true)
+                            .putString("selected_cargo", chosenName)
+                            .putString("stage", "cargo_list_option_tapped").apply()
+                        setStatus("گزینه «" + chosenName +
+                            "» از فهرست کالاها لمس شد؛ تا بسته‌شدن فهرست و تأیید انتخاب، ارزش کالا وارد نمی‌شود.",
+                            "cargo_list_option_tapped_waiting_close", screen)
+                    } else {
+                        setStatus("پنجره «فهرست کالاها» باز است، اما ردیف متنی قابل انتخاب شناسایی نشد؛ هیچ آیکون حذفی لمس نمی‌شود.",
+                            "cargo_list_rows_not_found", screen)
+                    }
+                    return
+                }
+
+                setStatus("گزینه کالا لمس شده است؛ پنجره «فهرست کالاها» هنوز باز است، بنابراین انتخاب نهایی تأیید نمی‌شود.",
+                    "cargo_list_waiting_close", screen)
+                return
+            }
+
+            if (prefs.getBoolean("cargo_option_clicked", false) &&
+                !prefs.getBoolean("cargo_selected", false)) {
+                val selected = prefs.getString("selected_cargo", "").orEmpty()
+                if (selected.isNotBlank() && containsPhrase(normalizedScreen, selected)) {
+                    prefs.edit().putBoolean("cargo_selected", true)
+                        .putInt("workflow_step", 7)
+                        .putString("stage", "cargo_added_value_pending").apply()
+                    setStatus("فهرست کالاها بسته شد و کالای «" + selected +
+                        "» در صفحه اصلی دیده شد؛ انتخاب تأیید شد و اکنون ارزش کالا مجاز است.",
+                        "cargo_list_selection_confirmed", screen)
+                } else {
+                    setStatus("فهرست کالاها بسته شده، اما نمایش کالای انتخاب‌شده تأیید نشد؛ ورود ارزش همچنان قفل است.",
+                        "cargo_list_selection_not_confirmed", screen)
+                }
+                return
+            }
+
             val cargoDialogVisible =
                 containsPhrase(normalizedScreen, "مشخصات کالا") &&
                     containsPhrase(normalizedScreen, "افزودن کالا")
