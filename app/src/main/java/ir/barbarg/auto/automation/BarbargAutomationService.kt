@@ -1468,6 +1468,8 @@ android.util.Log.i("BarbargAutoService",
         labels: List<String>
     ): Boolean {
         val expected = labels.map(::normalize).toSet()
+        // Use only the upper caption. The lower duplicate belongs to the submit
+        // action and must never be used to locate the dropdown arrow.
         val topmost = nodes.filter { node ->
             node.isVisibleToUser && node.isEnabled &&
                 normalize(nodeText(node)).trim() in expected
@@ -1477,60 +1479,31 @@ android.util.Log.i("BarbargAutoService",
 
         val labelRect = android.graphics.Rect().also { topmost.getBoundsInScreen(it) }
         val screenWidth = resources.displayMetrics.widthPixels
-        val density = resources.displayMetrics.density
-        val verticalSlack = maxOf(labelRect.height() * 2, (48f * density).toInt())
+        if (labelRect.width() <= 0 || labelRect.height() <= 0 || screenWidth <= 0) return false
 
-        // The screenshot shows the dropdown arrow on the far LEFT of the
-        // "ثبت کالا" caption. Find only small image controls in that same
-        // horizontal band and in the left 28% of the screen. Do not traverse
-        // clickable ancestors: that can activate the surrounding card or the
-        // lower green submit button instead of the arrow.
-        val iconCandidates = nodes.asSequence()
-            .filter { node ->
-                if (node === topmost || !node.isVisibleToUser || !node.isEnabled) return@filter false
-                val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                if (rect.width() <= 0 || rect.height() <= 0) return@filter false
-                if (rect.centerX() >= labelRect.centerX() ||
-                    rect.centerX() > screenWidth * 0.28f) return@filter false
-                if (kotlin.math.abs(rect.exactCenterY() - labelRect.exactCenterY()) > verticalSlack) {
-                    return@filter false
-                }
-                val className = node.className?.toString()?.lowercase().orEmpty()
-                val description = normalize(nodeText(node))
-                val iconLike = className.contains("imagebutton") ||
-                    className.contains("imageview") ||
-                    className.contains("spinner") ||
-                    listOf("arrow", "chevron", "expand", "dropdown", "down", "فلش", "کشویی")
-                        .any { description.contains(normalize(it)) }
-                iconLike && (node.isClickable || className.contains("image"))
-            }
-            .sortedBy {
-                val rect = android.graphics.Rect().also { bounds -> it.getBoundsInScreen(bounds) }
-                kotlin.math.abs(rect.exactCenterY() - labelRect.exactCenterY())
-            }
-            .toList()
+        // Fixed target calibrated against the user's screenshot (789px wide):
+        // the center of the black-outlined down-arrow is at x ~= 111px,
+        // i.e. 14.1% of screen width. Align it with the label's vertical center.
+        // Never inspect or click other ImageViews/parents; there are unrelated
+        // icons in this form and those heuristics caused the repeated mis-taps.
+        val x = (screenWidth * 0.141f).coerceIn(1f, (screenWidth - 1).toFloat())
+        val y = labelRect.exactCenterY() + (3f * resources.displayMetrics.density)
 
-        for (icon in iconCandidates) {
-            if (tapNodeCenter(icon)) return true
-        }
-
-        // Fallback derived from the screenshot: the arrow center is at about
-        // 14% of screen width, aligned vertically with the label.
-        val x = (screenWidth * 0.14f).coerceIn(1f, (screenWidth - 1).toFloat())
-        val y = labelRect.exactCenterY()
         android.util.Log.i(
             "BarbargAutoService",
-            "CARGO_DROPDOWN label=${nodeText(topmost)} labelBounds=$labelRect " +
-                "iconCandidates=${iconCandidates.size} fallbackX=${x.toInt()} fallbackY=${y.toInt()}"
+            "CARGO_DROPDOWN_FIXED label=${nodeText(topmost)} labelBounds=$labelRect " +
+                "tapX=${x.toInt()} tapY=${y.toInt()} screenWidth=$screenWidth"
         )
         if (Build.VERSION.SDK_INT < 24) return false
         return try {
             val path = Path().apply { moveTo(x, y) }
             val gesture = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 120))
                 .build()
             dispatchGesture(gesture, null, null)
-        } catch (_: Exception) { false }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
