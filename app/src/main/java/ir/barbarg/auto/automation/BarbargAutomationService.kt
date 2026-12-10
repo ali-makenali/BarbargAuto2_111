@@ -595,8 +595,33 @@ android.util.Log.i("BarbargAutoService",
         }
 
         val activeStep = prefs.getInt("workflow_step", 1)
+
+        // HARD GATE: never inspect or fill the cargo value field until a real
+        // cargo option was tapped, the popup closed, and that exact selected
+        // cargo label is visible in the current screen. This also blocks stale
+        // or partially initialized step-60 sessions.
+        if (activeStep == 60) {
+            val selectedCargo = prefs.getString("selected_cargo", "").orEmpty()
+            val cargoConfirmed = prefs.getBoolean("new_cargo_clicked", false) &&
+                prefs.getBoolean("cargo_dropdown_opened", false) &&
+                prefs.getBoolean("cargo_option_clicked", false) &&
+                prefs.getBoolean("cargo_selected", false) &&
+                selectedCargo.isNotBlank() &&
+                containsPhrase(normalizedScreen, selectedCargo) &&
+                !isCargoSelectionListVisible(nodes, normalizedScreen)
+            if (!cargoConfirmed) {
+                setStatus(
+                    "ورود ارزش کالا قفل است؛ ابتدا باید انتخاب واقعی کالا و بسته‌شدن فهرست در همین صفحه تأیید شود.",
+                    "cargo_value_blocked_until_selection",
+                    screen
+                )
+                return
+            }
+        }
+
         val expectedScreen = when (activeStep) {
-            60 -> containsPhrase(normalizedScreen, "کالا") || containsPhrase(normalizedScreen, "ثبت کالای جدید")
+            60 -> prefs.getBoolean("cargo_selected", false) &&
+                containsPhrase(normalizedScreen, prefs.getString("selected_cargo", "").orEmpty())
             7 -> containsPhrase(normalizedScreen, "ارزش")
             8 -> containsPhrase(normalizedScreen, "مبدا") || containsPhrase(normalizedScreen, "بارگیری")
             9 -> containsPhrase(normalizedScreen, "مقصد") || containsPhrase(normalizedScreen, "تخلیه")
