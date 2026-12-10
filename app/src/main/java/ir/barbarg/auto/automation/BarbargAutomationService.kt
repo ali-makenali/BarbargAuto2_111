@@ -624,6 +624,9 @@ android.util.Log.i("BarbargAutoService",
                 .putBoolean("new_cargo_clicked", true)
                 .putBoolean("cargo_dropdown_opened", false)
                 .putBoolean("cargo_option_clicked", false)
+                .putBoolean("cargo_pack_dropdown_opened", false)
+                .putBoolean("cargo_pack_selected", false)
+                .putBoolean("cargo_add_clicked", false)
                 .putBoolean("cargo_selected", false)
                 .remove("selected_cargo")
                 .putString("stage", "cargo_selection_recovery")
@@ -637,10 +640,9 @@ android.util.Log.i("BarbargAutoService",
             return
         }
 
-        // HARD GATE: never inspect or fill the cargo value field until a real
-        // cargo option was tapped, the popup closed, and that exact selected
-        // cargo label is visible in the current screen. This also blocks stale
-        // or partially initialized step-60 sessions.
+        // HARD GATE: never inspect or fill the cargo value field until the
+        // details dialog has been submitted and the added cargo is visible
+        // on the main form. This also blocks stale step-7 sessions.
         if (activeStep == 60) {
             val selectedCargo = prefs.getString("selected_cargo", "").orEmpty()
             val cargoConfirmed = prefs.getBoolean("new_cargo_clicked", false) &&
@@ -653,7 +655,7 @@ android.util.Log.i("BarbargAutoService",
                 !isCargoSelectionListVisible(nodes, normalizedScreen)
             if (!cargoConfirmed) {
                 setStatus(
-                    "ورود ارزش کالا قفل است؛ ابتدا باید انتخاب واقعی کالا و بسته‌شدن فهرست در همین صفحه تأیید شود.",
+                    "ورود ارزش کالا قفل است؛ ابتدا باید بسته‌شدن پنجره و نمایش کالای اضافه‌شده تأیید شود.",
                     "cargo_value_blocked_until_selection",
                     screen
                 )
@@ -824,7 +826,7 @@ android.util.Log.i("BarbargAutoService",
             .putInt("workflow_step", 60)
             .putString("stage", "new_cargo")
             .apply()
-        setStatus(reason + "؛ حالا فهرست کالا باز می‌شود.",
+        setStatus(reason + "؛ حالا پنجره مشخصات کالا باز می‌شود.",
             "new_cargo", screen)
     }
 
