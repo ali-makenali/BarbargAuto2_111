@@ -1599,11 +1599,34 @@ android.util.Log.i("BarbargAutoService",
         )
         if (Build.VERSION.SDK_INT < 24) return false
         return try {
-            val path = Path().apply { moveTo(x, y) }
+            // A short one-pixel stroke is treated as a tap by Android's
+            // gesture dispatcher and avoids creating a zero-length path.
+            val path = Path().apply {
+                moveTo(x, y)
+                lineTo(x + 1f, y + 1f)
+            }
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, 120))
                 .build()
-            dispatchGesture(gesture, null, null)
+            dispatchGesture(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        android.util.Log.i(
+                            "BarbargAutoService",
+                            "CARGO_ARROW_GESTURE_COMPLETED x=${x.toInt()} y=${y.toInt()}"
+                        )
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        android.util.Log.w(
+                            "BarbargAutoService",
+                            "CARGO_ARROW_GESTURE_CANCELLED x=${x.toInt()} y=${y.toInt()}"
+                        )
+                    }
+                },
+                handler
+            )
         } catch (_: Exception) {
             false
         }
