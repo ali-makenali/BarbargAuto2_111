@@ -764,6 +764,82 @@ android.util.Log.i("BarbargAutoService",
             }
         }
 
+        // Step 7 is the mandatory cargo-value field on the main cargo page.
+        // Handle it explicitly instead of the generic field mapper: after a
+        // confirmed cargo selection, locate only the editable control whose
+        // semantic label identifies the approximate cargo value, write the
+        // saved CargoValue, read it back, and only then press Continue.
+        if (activeStep == 7) {
+            val cargoValue = payload.optString("CargoValue").trim()
+            if (cargoValue.isBlank()) {
+                setStatus(
+                    "ارزش کالا در اطلاعات ذخیره‌شده خالی است؛ تا دریافت مقدار معتبر، ادامه انجام نمی‌شود.",
+                    "cargo_value_payload_missing",
+                    screen
+                )
+                return
+            }
+
+            val valueField = nodes.withIndex().firstOrNull { (index, node) ->
+                if (!node.isVisibleToUser || !node.isEnabled || !node.isEditable) {
+                    return@firstOrNull false
+                }
+                val hint = if (Build.VERSION.SDK_INT >= 26) {
+                    try { node.hintText?.toString().orEmpty() } catch (_: Exception) { "" }
+                } else ""
+                val semanticLabel = normalize(
+                    hint + " " + node.contentDescription?.toString().orEmpty() + " " +
+                        fieldLabel(nodes, index, node)
+                )
+                semanticLabel.contains(normalize("ارزش تقریبی کالا")) ||
+                    semanticLabel.contains(normalize("ارزش کالا"))
+            }?.value
+
+            if (valueField == null) {
+                setStatus(
+                    "کادر «ارزش تقریبی کالا» در صفحه فعلی شناسایی نشد؛ هیچ کادر دیگری پر و دکمه‌ای لمس نمی‌شود.",
+                    "cargo_value_field_not_found",
+                    screen
+                )
+                return
+            }
+
+            if (!setTextAndVerify(valueField, cargoValue)) {
+                setStatus(
+                    "مقدار ارزش کالا وارد شدنی بود اما بازخوانی آن تأیید نشد؛ دکمه ادامه زده نمی‌شود.",
+                    "cargo_value_write_not_verified",
+                    screen
+                )
+                return
+            }
+
+            if (clickContinue(nodes)) {
+                prefs.edit().putInt("workflow_step", 8)
+                    .putString("stage", "origin_information").apply()
+                setStatus(
+                    "ارزش کالا در کادر مربوط وارد و بازخوانی آن تأیید شد؛ دکمه «ادامه» انتخاب شد.",
+                    "cargo_value_saved_continue_clicked",
+                    screen
+                )
+                return
+            }
+
+            if (scrollToBottom(nodes)) {
+                setStatus(
+                    "ارزش کالا با موفقیت وارد و تأیید شد؛ صفحه برای نمایان‌شدن دکمه «ادامه» پیمایش شد.",
+                    "cargo_value_verified_scrolling_continue",
+                    screen
+                )
+            } else {
+                setStatus(
+                    "ارزش کالا با موفقیت وارد و تأیید شد، اما دکمه «ادامه» هنوز پیدا نشد؛ مرحله متوقف و دوباره بررسی می‌شود.",
+                    "cargo_value_verified_waiting_continue",
+                    screen
+                )
+            }
+            return
+        }
+
         val expectedScreen = when (activeStep) {
             60 -> prefs.getBoolean("cargo_selected", false) &&
                 containsPhrase(normalizedScreen, prefs.getString("selected_cargo", "").orEmpty())
