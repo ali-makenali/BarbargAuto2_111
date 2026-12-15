@@ -562,18 +562,54 @@ android.util.Log.i("BarbargAutoService",
                 return
             }
 
+            // The dialog title itself is the confirmation signal. Do not mark the
+            // dropdown as opened merely because Android accepted a touch gesture.
             val cargoDialogVisible =
-                containsPhrase(normalizedScreen, "مشخصات کالا") &&
-                    containsPhrase(normalizedScreen, "افزودن کالا")
+                containsPhrase(normalizedScreen, "مشخصات کالا")
 
+            if (cargoDialogVisible && !prefs.getBoolean("cargo_dropdown_opened", false)) {
+                prefs.edit()
+                    .putBoolean("cargo_dropdown_opened", true)
+                    .putInt("cargo_arrow_attempts", 0)
+                    .remove("cargo_arrow_last_tap_at")
+                    .putString("stage", "cargo_details_dialog_open")
+                    .apply()
+                setStatus("پنجره «مشخصات کالا» شناسایی شد؛ اکنون تکمیل مشخصات مجاز است.",
+                    "cargo_details_dialog_confirmed", screen)
+            }
+
+            // Retry only the exact arrow beside the upper «ثبت کالا» title.
+            // A successful dispatchGesture is not proof that the popup opened.
             if (!prefs.getBoolean("cargo_dropdown_opened", false)) {
-                if (clickTopmostDropdownLabel(nodes, listOf("ثبت کالاها", "ثبت کالا ها", "ثبت کالا"))) {
-                    prefs.edit().putBoolean("cargo_dropdown_opened", true)
-                        .putString("stage", "cargo_details_dialog_opening").apply()
-                    setStatus("آیکون فلش لمس شد؛ منتظر پنجره «مشخصات کالا» هستم.",
+                val now = SystemClock.elapsedRealtime()
+                val lastTapAt = prefs.getLong("cargo_arrow_last_tap_at", 0L)
+                val attempts = prefs.getInt("cargo_arrow_attempts", 0)
+                if (attempts >= 5) {
+                    setStatus("پس از ۵ تلاش، پنجره «مشخصات کالا» باز نشد؛ عملیات متوقف شد و هیچ ارزش یا مشخصات دیگری وارد نمی‌شود.",
+                        "cargo_arrow_retry_limit_reached", screen)
+                    return
+                }
+                if (now - lastTapAt < 1800L) {
+                    setStatus("فلش سمت چپ عنوان بالایی «ثبت کالا» لمس شده یا در صف لمس است؛ منتظر تأیید پنجره «مشخصات کالا» هستم.",
+                        "cargo_arrow_waiting_dialog", screen)
+                    return
+                }
+                val dispatched = clickTopmostDropdownLabel(
+                    nodes,
+                    listOf("ثبت کالاها", "ثبت کالا ها", "ثبت کالا")
+                )
+                prefs.edit()
+                    .putLong("cargo_arrow_last_tap_at", now)
+                    .putInt("cargo_arrow_attempts", attempts + 1)
+                    .putString("stage", "cargo_details_dialog_opening")
+                    .apply()
+                if (dispatched) {
+                    setStatus("تلاش " + (attempts + 1) +
+                        " از ۵: فقط فلشِ سمت چپ عنوان بالایی «ثبت کالا» لمس شد؛ تا شناسایی پنجره «مشخصات کالا» هیچ فیلدی پر نمی‌شود.",
                         "opening_cargo_details_dialog", screen)
                 } else {
-                    setStatus("آیکون فلشِ سمت چپ عنوان «ثبت کالا» پیدا نشد؛ هیچ فیلدی تکمیل نمی‌شود.",
+                    setStatus("تلاش " + (attempts + 1) +
+                        " از ۵: محل فلش کنار عنوان بالایی «ثبت کالا» قابل لمس نبود؛ هیچ فیلدی تکمیل نمی‌شود.",
                         "waiting_cargo_details_arrow", screen)
                 }
                 return
@@ -686,6 +722,8 @@ android.util.Log.i("BarbargAutoService",
                 .putInt("workflow_step", 60)
                 .putBoolean("new_cargo_clicked", true)
                 .putBoolean("cargo_dropdown_opened", false)
+                .putInt("cargo_arrow_attempts", 0)
+                .remove("cargo_arrow_last_tap_at")
                 .putBoolean("cargo_option_clicked", false)
                 .putBoolean("cargo_pack_dropdown_opened", false)
                 .putBoolean("cargo_pack_selected", false)
@@ -880,6 +918,8 @@ android.util.Log.i("BarbargAutoService",
             .putBoolean("new_cargo_clicked", true)
             .putBoolean("cargo_tab_clicked", false)
             .putBoolean("cargo_dropdown_opened", false)
+            .putInt("cargo_arrow_attempts", 0)
+            .remove("cargo_arrow_last_tap_at")
             .putBoolean("cargo_option_clicked", false)
             .putBoolean("cargo_pack_dropdown_opened", false)
             .putBoolean("cargo_pack_selected", false)
