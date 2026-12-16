@@ -495,6 +495,29 @@ android.util.Log.i("BarbargAutoService",
         // until the dialog closes and the cargo name is shown on the main page.
         if (prefs.getInt("workflow_step", 1) == 60 &&
             prefs.getBoolean("new_cargo_clicked", false) &&
+            !prefs.getBoolean("cargo_selected", false) &&
+            (containsPhrase(normalizedScreen, "آیا برای حذف") ||
+                containsPhrase(normalizedScreen, "حذف مطمئن هستید"))) {
+            // Safety recovery: a cargo-row tap must never confirm deletion.
+            // If an older build or an ambiguous accessibility node opened this
+            // dialog, cancel it and retry selection using text-only row targets.
+            if (clickAnyText(nodes, listOf("انصراف", "لغو"))) {
+                prefs.edit()
+                    .putBoolean("cargo_option_clicked", false)
+                    .remove("selected_cargo")
+                    .putString("stage", "cargo_delete_dialog_cancelled")
+                    .apply()
+                setStatus("پنجره حذف اشتباهی شناسایی شد؛ «انصراف» انتخاب شد. هیچ کالایی حذف نشد و انتخاب بار دوباره انجام می‌شود.",
+                    "cargo_delete_dialog_cancelled", screen)
+            } else {
+                setStatus("پنجره تأیید حذف شناسایی شد، اما دکمه انصراف قابل شناسایی نیست؛ عملیات متوقف است و هیچ گزینه‌ای تأیید نمی‌شود.",
+                    "cargo_delete_dialog_blocked", screen)
+            }
+            return
+        }
+
+        if (prefs.getInt("workflow_step", 1) == 60 &&
+            prefs.getBoolean("new_cargo_clicked", false) &&
             !prefs.getBoolean("cargo_selected", false)) {
 
             val cargoName = payload.optString("GoodName").trim()
@@ -516,14 +539,21 @@ android.util.Log.i("BarbargAutoService",
                     ).map(::normalize)
                     val rows = nodes.filter { node ->
                         if (!node.isVisibleToUser || !node.isEnabled) return@filter false
-                        val label = normalize(nodeText(node)).trim()
-                        if (label.isBlank() || label in excluded ||
-                            label.contains("ارزش") || label.contains("ثبت")) return@filter false
+                        // Only tap a real visible text label. contentDescription-only
+                        // icon nodes (especially the adjacent trash/delete icon) are
+                        // never valid cargo choices.
+                        val rawText = node.text?.toString()?.trim().orEmpty()
+                        val label = normalize(rawText).trim()
+                        if (rawText.isBlank() || label.isBlank() || label in excluded ||
+                            label.contains("حذف") || label.contains("پاک") ||
+                            label.contains("زباله") || label.contains("ارزش") ||
+                            label.contains("ثبت")) return@filter false
+                        if (node.className?.toString()?.contains("TextView", true) != true) {
+                            return@filter false
+                        }
                         val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                        rect.width() > 0 && rect.height() > 0 &&
-                            (node.isClickable || node.parent?.isClickable == true ||
-                                node.className?.toString()?.contains("TextView", true) == true)
-                    }.distinctBy { normalize(nodeText(it)).trim() }
+                        rect.width() > 0 && rect.height() > 0
+                    }.distinctBy { normalize(it.text?.toString().orEmpty()).trim() }
                     val chosen = rows.shuffled().firstOrNull { tapNodeCenter(it) }
                     if (chosen != null) {
                         val chosenName = nodeText(chosen).trim()
