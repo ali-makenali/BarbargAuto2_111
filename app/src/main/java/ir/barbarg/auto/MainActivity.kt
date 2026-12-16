@@ -31,6 +31,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import ir.barbarg.auto.data.LocalDatabase
+import ir.barbarg.auto.data.ExcelWorkbook
 import ir.barbarg.auto.data.PartyContactResolver
 import ir.barbarg.auto.data.SupabaseSession
 import kotlinx.coroutines.launch
@@ -92,7 +93,8 @@ class MainActivity : AppCompatActivity() {
         excelImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) readExcel(uri) else notifyExcel(false, "انتخاب فایل Excel لغو شد.")
         }
-        localDb = LocalDatabase(this)        supabaseSession = SupabaseSession(this)
+        localDb = LocalDatabase(this)
+        supabaseSession = SupabaseSession(this)
         lastTraceCode = localDb.latestIssuedTrace()
         // داشبورد بدون ورود داخلی اجرا می‌شود؛ ورود رسمی از صفحه سامانه انجام می‌شود.
         openDashboard()
