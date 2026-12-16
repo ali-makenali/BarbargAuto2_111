@@ -124,9 +124,10 @@ footer button{font-size:13px;padding:10px}
 <div id="finalmsg"></div></div></div>
 
 <footer>
-<button class="secondary" onclick="exportData()">⬇️ خروجی پشتیبان</button>
+<button class="secondary" onclick="exportExcel()">⬇️ خروجی Excel</button><button class="secondary" onclick="importExcel()">⬆️ ورود Excel</button>
 <button class="danger" onclick="clearAll()">🗑️ پاک کردن اطلاعات</button>
 </footer>
+<div id="excelStatus" class="status note" style="position:fixed;bottom:62px;left:12px;right:12px;z-index:9;display:none"></div>
 
 <script>
 /* Reliable form filling and asynchronous element lookup helpers */
@@ -351,6 +352,18 @@ function finalConfirm(){
  closeModal();
  issueRealBol();
 }
+function exportExcel(){
+ if(!window.BarbargNative||typeof window.BarbargNative.exportExcel!=='function'){showExcelStatus('اتصال بومی Excel در دسترس نیست.','bad');return;}
+ showExcelStatus('برای ذخیره فایل، محل و نام فایل Excel را انتخاب کنید.','note');
+ window.BarbargNative.exportExcel();
+}
+function importExcel(){
+ if(!window.BarbargNative||typeof window.BarbargNative.importExcel!=='function'){showExcelStatus('اتصال بومی Excel در دسترس نیست.','bad');return;}
+ showExcelStatus('فایل Excel را از حافظه دستگاه انتخاب کنید.','note');
+ window.BarbargNative.importExcel();
+}
+function showExcelStatus(message,kind){const el=$('excelStatus');if(!el)return;el.className='status '+kind;el.textContent=message;el.style.display='block';}
+window.onExcelResult=function(raw){try{const r=typeof raw==='string'?JSON.parse(raw):raw;showExcelStatus(r.message||'عملیات Excel انجام شد.',r.success?'ok':'bad');}catch(e){showExcelStatus('پاسخ عملیات Excel قابل خواندن نیست.','bad');}};
 function exportData(){
  const out={};for(const k in fields)out[k]=get(k);
  const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
