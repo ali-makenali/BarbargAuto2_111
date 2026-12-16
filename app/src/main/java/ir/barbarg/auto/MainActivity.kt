@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -45,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private var dashboard: WebView? = null
     private var contentRoot: FrameLayout? = null
     private var lastTraceCode = ""
+    private lateinit var excelExportLauncher: androidx.activity.result.ActivityResultLauncher<String>
+    private lateinit var excelImportLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private val credentialPrefs by lazy { getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE) }
     private val automationPrefs by lazy { getSharedPreferences("barbarg_automation", MODE_PRIVATE) }
 
@@ -82,8 +86,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        localDb = LocalDatabase(this)
-        supabaseSession = SupabaseSession(this)
+        excelExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+            if (uri != null) writeExcel(uri) else notifyExcel(false, "ذخیره فایل Excel لغو شد.")
+        }
+        excelImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) readExcel(uri) else notifyExcel(false, "انتخاب فایل Excel لغو شد.")
+        }
+        localDb = LocalDatabase(this)        supabaseSession = SupabaseSession(this)
         lastTraceCode = localDb.latestIssuedTrace()
         // داشبورد بدون ورود داخلی اجرا می‌شود؛ ورود رسمی از صفحه سامانه انجام می‌شود.
         openDashboard()
@@ -301,6 +310,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun exportExcel() { runOnUiThread { excelExportLauncher.launch("barbarg-data.xlsx") } }
+
+        @JavascriptInterface
+        fun importExcel() { runOnUiThread { excelImportLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel")) } }
+
+        @JavascriptInterface
         fun saveLocalRecord(type: String, key: String, json: String): Boolean {
             return try {
                 val record = JSONObject(json)
@@ -460,6 +475,36 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun endTransport(receiptNo: Int, receiptTime: Int) = runGpsOperation("پایان حمل")
+    }
+
+    private fun writeExcel(uri: Uri) {
+        try {
+            val records = mutableListOf<ExcelWorkbook.Record>()
+            listOf("vehicle", "driver", "cargo", "route", "sender", "receiver").forEach { type ->
+                val rows = localDb.all(type)
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    records.add(ExcelWorkbook.Record(type, row.optString("key"), row.optJSONObject("data") ?: JSONObject()))
+                }
+            }
+            contentResolver.openOutputStream(uri)?.use { ExcelWorkbook.write(it, records) } ?: error("امکان نوشتن فایل انتخاب‌شده وجود ندارد.")
+            notifyExcel(true, "خروجی Excel ذخیره شد. تعداد رکورد: " + records.size)
+        } catch (e: Exception) { notifyExcel(false, "ساخت فایل Excel ناموفق بود: " + (e.message ?: "خطای نامشخص")) }
+    }
+
+    private fun readExcel(uri: Uri) {
+        try {
+            val imported = contentResolver.openInputStream(uri)?.use { ExcelWorkbook.read(it) } ?: error("امکان خواندن فایل انتخاب‌شده وجود ندارد.")
+            var saved = 0
+            imported.forEach { record -> if (localDb.put(record.type, record.key, record.data)) saved++ }
+            dashboard?.post { dashboard?.evaluateJavascript("window.load && window.load(); window.refreshCounts && window.refreshCounts();", null) }
+            notifyExcel(true, "ورود Excel انجام شد؛ رکوردهای ذخیره‌شده: " + saved)
+        } catch (e: Exception) { notifyExcel(false, "ورود فایل Excel ناموفق بود: " + (e.message ?: "فایل یا ساختار آن معتبر نیست.")) }
+    }
+
+    private fun notifyExcel(success: Boolean, message: String) {
+        val payload = JSONObject().put("success", success).put("message", message)
+        dashboard?.post { dashboard?.evaluateJavascript("window.onExcelResult && window.onExcelResult(" + JSONObject.quote(payload.toString()) + ")", null) }
     }
 
     private fun syncLocalRecord(type: String, key: String, record: JSONObject) {
