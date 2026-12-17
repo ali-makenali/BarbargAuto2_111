@@ -113,7 +113,7 @@ object ExcelWorkbook {
             while (true) {
                 val item = zip.nextEntry ?: break
                 if (item.isDirectory) continue
-                val name = item.name.replace('\\\\', '/').removePrefix("/")
+                val name = item.name.replace('\\', '/').removePrefix("/")
                 if (name.startsWith("../") || name.contains("/../")) error("مسیر نامعتبر در فایل Excel.")
                 if (name in setOf("xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml") ||
                     (name.startsWith("xl/worksheets/") && name.endsWith(".xml"))) {
@@ -143,7 +143,7 @@ object ExcelWorkbook {
             for (i in 0 until rels.length) {
                 val rel = rels.item(i) as? Element ?: continue
                 if (rel.getAttribute("Id") != relationshipId) continue
-                val target = rel.getAttribute("Target").replace('\\\\', '/')
+                val target = rel.getAttribute("Target").replace('\\', '/')
                 val resolved = if (target.startsWith("/")) target.removePrefix("/")
                     else normalizeZipPath("xl/$target")
                 if (resolved in files) return resolved
