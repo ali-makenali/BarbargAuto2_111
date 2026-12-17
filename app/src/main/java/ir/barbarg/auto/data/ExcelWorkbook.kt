@@ -3,11 +3,14 @@ package ir.barbarg.auto.data
 import org.json.JSONObject
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.StringReader
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
+import org.w3c.dom.Document
+import org.xml.sax.InputSource
 
 /** XLSX codec for the app's Records worksheet (record_type, record_key, data_json). */
 object ExcelWorkbook {
@@ -52,7 +55,7 @@ object ExcelWorkbook {
         val sheetPath = resolveFirstWorksheet(files, factory)
         val sheetBytes = files[sheetPath] ?: error("محتوای برگه اول فایل Excel پیدا نشد.")
         val shared = files["xl/sharedStrings.xml"]?.let { parseSharedStrings(it, factory) } ?: emptyList()
-        val doc = factory.newDocumentBuilder().parse(sheetBytes.inputStream())
+        val doc = parseXml(sheetBytes, factory)
         val rows = doc.getElementsByTagName("row")
         if (rows.length == 0) error("فایل Excel فاقد ردیف‌های اطلاعاتی است.")
 
@@ -135,10 +138,10 @@ object ExcelWorkbook {
         val workbook = files["xl/workbook.xml"]
         val relationships = files["xl/_rels/workbook.xml.rels"]
         if (workbook != null && relationships != null) {
-            val workbookDoc = factory.newDocumentBuilder().parse(workbook.inputStream())
+            val workbookDoc = parseXml(workbook, factory)
             val sheet = workbookDoc.getElementsByTagName("sheet").item(0) as? Element
             val relationshipId = sheet?.getAttribute("r:id").orEmpty()
-            val relDoc = factory.newDocumentBuilder().parse(relationships.inputStream())
+            val relDoc = parseXml(relationships, factory)
             val rels = relDoc.getElementsByTagName("Relationship")
             for (i in 0 until rels.length) {
                 val rel = rels.item(i) as? Element ?: continue
@@ -166,15 +169,50 @@ object ExcelWorkbook {
         return parts.joinToString("/")
     }
 
-    private fun secureFactory() = DocumentBuilderFactory.newInstance().apply {
-        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        setFeature("http://xml.org/sax/features/external-general-entities", false)
-        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        setExpandEntityReferences(false)
+    private fun secureFactory(): DocumentBuilderFactory {
+        val factory = DocumentBuilderFactory.newInstance()
+        // Android XML providers do not all implement the same optional SAX features.
+        // Apply each protection independently so one unsupported feature does not abort import.
+        setFeatureSafely(factory, "http://apache.org/xml/features/disallow-doctype-decl", true)
+        setFeatureSafely(factory, "http://xml.org/sax/features/external-general-entities", false)
+        setFeatureSafely(factory, "http://xml.org/sax/features/external-parameter-entities", false)
+        setFeatureSafely(factory, "http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+        try {
+            factory.isExpandEntityReferences = false
+        } catch (_: Exception) {
+            // Entity resolution is also blocked in parseXml below.
+        }
+        try {
+            factory.isXIncludeAware = false
+        } catch (_: Exception) {
+            // Not supported by every Android XML provider.
+        }
+        return factory
+    }
+
+    private fun setFeatureSafely(factory: DocumentBuilderFactory, name: String, value: Boolean) {
+        try {
+            factory.setFeature(name, value)
+        } catch (_: Exception) {
+            // The explicit DOCTYPE check and entity resolver below provide the fallback.
+        }
+    }
+
+    private fun parseXml(bytes: ByteArray, factory: DocumentBuilderFactory): Document {
+        // XLSX package XML is UTF-8 in normal exports. Removing NUL bytes also detects
+        // a DOCTYPE token in UTF-16 encoded XML before handing it to the platform parser.
+        val xmlProbe = bytes.toString(Charsets.ISO_8859_1)
+            .filter { it != '\u0000' }
+        if (xmlProbe.contains("<!DOCTYPE", ignoreCase = true)) {
+            error("فایل Excel شامل تعریف XML غیرمجاز است.")
+        }
+        val builder = factory.newDocumentBuilder()
+        builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
+        return builder.parse(bytes.inputStream())
     }
 
     private fun parseSharedStrings(bytes: ByteArray, factory: DocumentBuilderFactory): List<String> {
-        val doc = factory.newDocumentBuilder().parse(bytes.inputStream())
+        val doc = parseXml(bytes, factory)
         val nodes = doc.getElementsByTagName("si")
         return (0 until nodes.length).map { i ->
             val item = nodes.item(i) as Element
