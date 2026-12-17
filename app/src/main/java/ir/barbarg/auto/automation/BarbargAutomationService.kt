@@ -870,177 +870,127 @@ android.util.Log.i("BarbargAutoService",
             return
         }
 
-        // Route entry is handled as two verified sub-steps. Never advance
-        // merely because ACTION_SET_TEXT returned true: read the entered
-        // address back, then explicitly confirm this route page.
+        // After the cargo page, dismiss the two optional prompts in order.
+        // A prompt counts only after its button disappears from a fresh screen.
+        if (activeStep == 8) {
+            val dismissedCount = prefs.getInt("post_cargo_no_thanks_count", 0)
+            val waitingForPromptToClose = prefs.getBoolean("post_cargo_no_thanks_waiting", false)
+            val noThanksVisible = nodes.any { node ->
+                node.isVisibleToUser && node.isEnabled &&
+                    normalize(nodeText(node)).trim() == normalize("نه متشکرم")
+            }
+            if (dismissedCount < 2 && waitingForPromptToClose) {
+                if (noThanksVisible) {
+                    setStatus("گزینه «نه متشکرم» انتخاب شد؛ منتظر بسته‌شدن همین صفحه هستم تا مرحله بعد اشتباهی اجرا نشود.",
+                        "post_cargo_waiting_prompt_close", screen)
+                } else {
+                    prefs.edit().putInt("post_cargo_no_thanks_count", dismissedCount + 1)
+                        .putBoolean("post_cargo_no_thanks_waiting", false).apply()
+                    setStatus("صفحه اختیاری بسته شد؛ مرحله «نه متشکرم» " + (dismissedCount + 1) +
+                        " تأیید شد. منتظر صفحه بعد هستم.", "post_cargo_prompt_closed", screen)
+                }
+                return
+            }
+            if (dismissedCount < 2) {
+                if (noThanksVisible && clickAnyText(nodes, listOf("نه متشکرم"))) {
+                    prefs.edit().putBoolean("post_cargo_no_thanks_waiting", true).apply()
+                    setStatus("گزینه «نه متشکرم» شماره " + (dismissedCount + 1) +
+                        " انتخاب شد؛ منتظر تغییر صفحه هستم.", "post_cargo_no_thanks_clicked", screen)
+                } else {
+                    setStatus("منتظر صفحه اختیاری " + (dismissedCount + 1) +
+                        " و گزینه دقیق «نه متشکرم» هستم؛ انتخاب آدرس هنوز شروع نمی‌شود.",
+                        "waiting_post_cargo_no_thanks_" + (dismissedCount + 1), screen)
+                }
+                return
+            }
+        }
+
+        // Address selection uses the saved/recent place row on the map picker.
+        // Do not type into a generic field: tap the intended recent address,
+        // wait for the map preview, then press the matching origin/destination
+        // confirmation button.
         if (activeStep == 8 || activeStep == 9) {
             val isOrigin = activeStep == 8
+            val routeCaption = if (isOrigin) "مبدأ" else "مقصد"
             val addressValue = payload.optString(
                 if (isOrigin) "LoadingPlaceAddress" else "OffLoadingPlaceAddress"
             ).trim()
-            val routeCaption = if (isOrigin) "مبدأ" else "مقصد"
-            val routeMarkers = if (isOrigin) {
-                listOf("مبدأ", "مبدا", "بارگیری", "محل بار")
+            val recentAddress = if (isOrigin) {
+                "خوزستان، حسینیه، جاده اندیمشک - پل دختر"
             } else {
-                listOf("مقصد", "تخلیه", "محل تخلیه")
+                "خوزستان، سیاه منصور، جاده دزفول - شوشتر"
             }
+            val selectionKey = if (isOrigin) "origin_recent_address_selected" else "destination_recent_address_selected"
+            val expectedSuggestion = normalize(recentAddress)
+            val selected = prefs.getBoolean(selectionKey, false)
 
-            if (routeMarkers.none { containsPhrase(normalizedScreen, it) } &&
-                !containsPhrase(normalizedScreen, "آدرس")) {
-                setStatus(
-                    "منتظر صفحه آدرس " + routeCaption + " هستم؛ تا شناسایی صفحه درست، هیچ فیلدی تغییر نمی‌کند.",
+            if (routeMarkersForAddress(nodes, normalizedScreen, isOrigin).not()) {
+                setStatus("منتظر صفحه انتخاب آدرس " + routeCaption +
+                    " هستم؛ تا شناسایی نقشه و محل درست، اقدامی انجام نمی‌شود.",
                     if (isOrigin) "waiting_origin_address_screen" else "waiting_destination_address_screen",
-                    screen
-                )
+                    screen)
                 return
             }
 
-            if (addressValue.isBlank()) {
-                setStatus(
-                    "آدرس " + routeCaption + " در اطلاعات حمل خالی است؛ تأیید این مرحله متوقف شد.",
-                    if (isOrigin) "origin_address_payload_missing" else "destination_address_payload_missing",
-                    screen
-                )
-                return
-            }
-
-            fun routeFieldLabel(index: Int, node: AccessibilityNodeInfo): String {
-                val hint = if (Build.VERSION.SDK_INT >= 26) {
-                    try { node.hintText?.toString().orEmpty() } catch (_: Exception) { "" }
-                } else ""
-                return normalize(
-                    hint + " " + node.contentDescription?.toString().orEmpty() + " " +
-                        fieldLabel(nodes, index, node)
-                )
-            }
-
-            fun fieldHasRouteMarker(label: String): Boolean =
-                routeMarkers.any { marker -> containsPhrase(label, marker) }
-
-            fun isCityOrCodeField(label: String): Boolean =
-                label.contains(normalize("شهر")) ||
-                    label.contains(normalize("استان")) ||
-                    label.contains(normalize("کد")) ||
-                    label.contains(normalize("شناسه"))
-
-            val editableAddressFields = nodes.withIndex().filter { (index, node) ->
-                if (!node.isVisibleToUser || !node.isEnabled || !node.isEditable) {
-                    return@filter false
-                }
-                val rect = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                if (rect.width() <= 0 || rect.height() <= 0) return@filter false
-                val label = routeFieldLabel(index, node)
-                !isCityOrCodeField(label) &&
-                    (label.contains(normalize("آدرس")) ||
-                        label.contains(normalize("نشانی")) ||
-                        label.contains(normalize("محل")) ||
-                        fieldHasRouteMarker(label))
-            }
-
-            val explicitlyMatched = editableAddressFields.filter { (index, node) ->
-                fieldHasRouteMarker(routeFieldLabel(index, node))
-            }
-            val genericAddressFields = editableAddressFields.filter { (index, node) ->
-                val label = routeFieldLabel(index, node)
-                !fieldHasRouteMarker(label) &&
-                    (label.contains(normalize("آدرس")) || label.contains(normalize("نشانی")))
-            }.sortedBy { (_, node) ->
-                android.graphics.Rect().also { node.getBoundsInScreen(it) }.top
-            }
-
-            val targetField = when {
-                explicitlyMatched.size == 1 -> explicitlyMatched.first().value
-                explicitlyMatched.size > 1 -> {
-                    val withAddressWord = explicitlyMatched.filter { (index, node) ->
-                        val label = routeFieldLabel(index, node)
-                        label.contains(normalize("آدرس")) || label.contains(normalize("نشانی"))
-                    }
-                    if (withAddressWord.size == 1) withAddressWord.first().value else null
-                }
-                genericAddressFields.size == 1 -> genericAddressFields.first().value
-                genericAddressFields.size == 2 ->
-                    if (isOrigin) genericAddressFields.first().value
-                    else genericAddressFields.last().value
-                else -> null
-            }
-
-            if (targetField == null) {
-                setStatus(
-                    "کادر اختصاصی آدرس " + routeCaption +
-                        " به‌صورت یکتا شناسایی نشد؛ برای جلوگیری از ورود در کادر اشتباه، مرحله متوقف است.",
-                    if (isOrigin) "origin_address_field_not_unique" else "destination_address_field_not_unique",
-                    screen
-                )
-                return
-            }
-
-            if (!setTextAndVerify(targetField, addressValue)) {
-                setStatus(
-                    "آدرس " + routeCaption +
-                        " وارد شدنی بود اما بازخوانی مقدار تأیید نشد؛ دکمه تأیید/ادامه زده نمی‌شود.",
-                    if (isOrigin) "origin_address_write_not_verified" else "destination_address_write_not_verified",
-                    screen
-                )
-                return
-            }
-
-            var confirmed = clickContinue(nodes)
-            if (!confirmed) {
-                val confirmLabels = setOf(
-                    normalize("تأیید"),
-                    normalize("تایید"),
-                    normalize("تأیید و ادامه"),
-                    normalize("تایید و ادامه"),
-                    normalize("ثبت آدرس"),
-                    normalize("ذخیره آدرس"),
-                    normalize("ثبت"),
-                    normalize("ذخیره")
-                )
-                val confirmNodes = nodes.filter { node ->
+            if (!selected) {
+                val suggestion = nodes.firstOrNull { node ->
                     node.isVisibleToUser && node.isEnabled &&
-                        normalize(nodeText(node)).trim() in confirmLabels
-                }.sortedByDescending { node ->
-                    (if (node.isClickable) 100 else 0) +
-                        (if (node.className?.toString()?.contains("Button", true) == true) 80 else 0)
+                        normalize(nodeText(node)).contains(expectedSuggestion)
+                } ?: nodes.firstOrNull { node ->
+                    node.isVisibleToUser && node.isEnabled && addressValue.isNotBlank() &&
+                        normalize(nodeText(node)).contains(normalize(addressValue))
                 }
-                confirmed = confirmNodes.any { performClick(it) }
-            }
-
-            if (!confirmed) {
-                if (scrollToBottom(nodes)) {
-                    setStatus(
-                        "آدرس " + routeCaption +
-                            " وارد و بازخوانی شد؛ صفحه برای نمایان‌شدن دکمه تأیید/ادامه پیمایش شد.",
-                        if (isOrigin) "origin_address_verified_scrolling_confirm" else "destination_address_verified_scrolling_confirm",
-                        screen
-                    )
-                } else {
-                    setStatus(
-                        "آدرس " + routeCaption +
-                            " وارد و بازخوانی شد، اما دکمه تأیید/ادامه پیدا نشد؛ تا تأیید صفحه متوقف می‌ماند.",
-                        if (isOrigin) "origin_address_verified_waiting_confirm" else "destination_address_verified_waiting_confirm",
-                        screen
-                    )
+                if (suggestion == null || !performClick(suggestion)) {
+                    setStatus("آدرس پیش‌فرض " + routeCaption + " در فهرست اخیر پیدا نشد؛ آدرس دیگری انتخاب نمی‌شود.",
+                        if (isOrigin) "origin_recent_address_not_found" else "destination_recent_address_not_found",
+                        screen)
+                    return
                 }
+                prefs.edit().putBoolean(selectionKey, true).apply()
+                setStatus("آدرس پیش‌فرض " + routeCaption + " انتخاب شد؛ منتظر نمایش نقشه و دکمه تأیید همان مرحله هستم.",
+                    if (isOrigin) "origin_recent_address_selected" else "destination_recent_address_selected",
+                    screen)
                 return
             }
 
-            val nextStep = activeStep + 1
-            prefs.edit()
-                .putInt("workflow_step", nextStep)
-                .putString(
-                    "stage",
-                    if (isOrigin) "destination_information" else "route_information_completed"
-                )
+            val confirmLabels = if (isOrigin) {
+                listOf("تأیید مبدأ", "تایید مبدأ", "تأیید مبدا", "تایید مبدا")
+            } else {
+                listOf("تأیید مقصد", "تایید مقصد")
+            }
+            val confirmVisible = nodes.any { node ->
+                node.isVisibleToUser && node.isEnabled &&
+                    normalize(nodeText(node)).trim() in confirmLabels.map(::normalize)
+            }
+            if (!confirmVisible || !clickAnyText(nodes, confirmLabels)) {
+                setStatus("آدرس " + routeCaption + " انتخاب شده است؛ منتظر دکمه اختصاصی «" +
+                    (if (isOrigin) "تأیید مبدأ" else "تأیید مقصد") + "» هستم.",
+                    if (isOrigin) "origin_waiting_confirm_button" else "destination_waiting_confirm_button",
+                    screen)
+                return
+            }
+
+            prefs.edit().putBoolean(selectionKey, false)
+                .putInt("workflow_step", activeStep + 1)
+                .putString("stage", if (isOrigin) "destination_information" else "route_continue_pending")
                 .apply()
-            setStatus(
-                "آدرس " + routeCaption +
-                    " وارد شد، مقدار آن دوباره خوانده و تأیید شد؛ دکمه تأیید/ادامه انتخاب شد." +
-                    if (isOrigin) " اکنون مرحله آدرس مقصد آغاز می‌شود."
-                    else " هر دو مرحله آدرس مبدأ و مقصد تکمیل شدند.",
+            setStatus("آدرس پیش‌فرض " + routeCaption + " انتخاب و دکمه تأیید همان مرحله زده شد؛ منتظر صفحه بعد هستم.",
                 if (isOrigin) "origin_address_confirmed" else "destination_address_confirmed",
-                screen
-            )
+                screen)
+            return
+        }
+
+        // The destination confirmation is followed by a separate Continue action.
+        if (activeStep == 10) {
+            if (hasVisibleContinue(nodes) && clickContinue(nodes)) {
+                prefs.edit().putInt("workflow_step", 11)
+                    .putString("stage", "route_information_completed").apply()
+                setStatus("پس از تأیید مقصد، دکمه «ادامه» انتخاب شد؛ مراحل آدرس کامل شدند.",
+                    "route_continue_clicked", screen)
+            } else {
+                setStatus("مقصد تأیید شده است؛ منتظر نمایان‌شدن دکمه «ادامه» هستم.",
+                    "route_waiting_continue", screen)
+            }
             return
         }
 
@@ -1095,6 +1045,23 @@ android.util.Log.i("BarbargAutoService",
             setStatus("منتظر صفحه مرحله " + activeStep + " هستم؛ تا شناسایی بخش درست، مرحله دیگری اجرا نمی‌شود.",
                 "waiting_workflow_step_" + activeStep, screen)
         }
+    }
+
+    private fun routeMarkersForAddress(
+        nodes: List<AccessibilityNodeInfo>,
+        normalizedScreen: String,
+        isOrigin: Boolean
+    ): Boolean {
+        val markers = if (isOrigin) listOf("مبدأ", "مبدا", "بارگیری", "محل بار")
+            else listOf("مقصد", "تخلیه", "محل تخلیه")
+        return markers.any { containsPhrase(normalizedScreen, it) } ||
+            containsPhrase(normalizedScreen, "محل بارگیری") ||
+            containsPhrase(normalizedScreen, "محل تخلیه") ||
+            nodes.any { node ->
+                node.isVisibleToUser && node.isEditable &&
+                    normalize(nodeText(node) + " " + node.contentDescription?.toString().orEmpty())
+                        .let { label -> markers.any { marker -> label.contains(normalize(marker)) } }
+            }
     }
 
     private fun hasDirectCargoForm(nodes: List<AccessibilityNodeInfo>): Boolean {
