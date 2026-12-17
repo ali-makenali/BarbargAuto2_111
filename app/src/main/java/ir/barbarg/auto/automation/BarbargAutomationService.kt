@@ -912,16 +912,7 @@ android.util.Log.i("BarbargAutoService",
         if (activeStep == 8 || activeStep == 9) {
             val isOrigin = activeStep == 8
             val routeCaption = if (isOrigin) "مبدأ" else "مقصد"
-            val addressValue = payload.optString(
-                if (isOrigin) "LoadingPlaceAddress" else "OffLoadingPlaceAddress"
-            ).trim()
-            val recentAddress = if (isOrigin) {
-                "خوزستان، حسینیه، جاده اندیمشک - پل دختر"
-            } else {
-                "خوزستان، سیاه منصور، جاده دزفول - شوشتر"
-            }
             val selectionKey = if (isOrigin) "origin_recent_address_selected" else "destination_recent_address_selected"
-            val expectedSuggestion = normalize(recentAddress)
             val selected = prefs.getBoolean(selectionKey, false)
 
             if (routeMarkersForAddress(nodes, normalizedScreen, isOrigin).not()) {
@@ -933,21 +924,30 @@ android.util.Log.i("BarbargAutoService",
             }
 
             if (!selected) {
-                val suggestion = nodes.firstOrNull { node ->
-                    node.isVisibleToUser && node.isEnabled &&
-                        normalize(nodeText(node)).contains(expectedSuggestion)
-                } ?: nodes.firstOrNull { node ->
-                    node.isVisibleToUser && node.isEnabled && addressValue.isNotBlank() &&
-                        normalize(nodeText(node)).contains(normalize(addressValue))
+                // Select from the official app's own recent-address list. No address is
+                // hardcoded: wait for the recent-list heading, then choose its first
+                // visible, enabled address row (not a generic button or map control).
+                val recentHeadingIndex = nodes.indexOfFirst { node ->
+                    node.isVisibleToUser && isRecentAddressHeading(nodeText(node))
                 }
+                val suggestion = if (recentHeadingIndex >= 0) {
+                    nodes.drop(recentHeadingIndex + 1).firstOrNull { node ->
+                        isRecentAddressRow(node)
+                    }
+                } else null
                 if (suggestion == null || !performClick(suggestion)) {
-                    setStatus("آدرس پیش‌فرض " + routeCaption + " در فهرست اخیر پیدا نشد؛ آدرس دیگری انتخاب نمی‌شود.",
-                        if (isOrigin) "origin_recent_address_not_found" else "destination_recent_address_not_found",
+                    setStatus("فهرست آدرس‌های اخیر اپ اصلی برای " + routeCaption +
+                        " هنوز شناسایی نشده؛ تا نمایش خود فهرست هیچ آدرسی انتخاب نمی‌شود.",
+                        if (isOrigin) "origin_recent_list_not_found" else "destination_recent_list_not_found",
                         screen)
                     return
                 }
-                prefs.edit().putBoolean(selectionKey, true).apply()
-                setStatus("آدرس پیش‌فرض " + routeCaption + " انتخاب شد؛ منتظر نمایش نقشه و دکمه تأیید همان مرحله هستم.",
+                val chosenAddress = nodeText(suggestion).take(100)
+                prefs.edit().putBoolean(selectionKey, true)
+                    .putString(if (isOrigin) "origin_recent_address_text" else "destination_recent_address_text", chosenAddress)
+                    .apply()
+                setStatus("اولین آدرس نمایش‌داده‌شده در فهرست آدرس‌های اخیر اپ اصلی برای " +
+                    routeCaption + " انتخاب شد؛ منتظر نمایش نقشه و دکمه تأیید همان مرحله هستم.",
                     if (isOrigin) "origin_recent_address_selected" else "destination_recent_address_selected",
                     screen)
                 return
@@ -1045,6 +1045,36 @@ android.util.Log.i("BarbargAutoService",
             setStatus("منتظر صفحه مرحله " + activeStep + " هستم؛ تا شناسایی بخش درست، مرحله دیگری اجرا نمی‌شود.",
                 "waiting_workflow_step_" + activeStep, screen)
         }
+    }
+
+    private fun isRecentAddressHeading(value: String): Boolean {
+        val label = normalize(value)
+        return label.contains(normalize("آدرس های اخیر")) ||
+            label.contains(normalize("آدرس‌های اخیر")) ||
+            label.contains(normalize("مکان های اخیر")) ||
+            label.contains(normalize("مکان‌های اخیر")) ||
+            label.contains(normalize("آخرین آدرس ها")) ||
+            label.contains(normalize("آخرین آدرس‌ها"))
+    }
+
+    private fun isRecentAddressRow(node: AccessibilityNodeInfo): Boolean {
+        if (!node.isVisibleToUser || !node.isEnabled) return false
+        val value = nodeText(node).trim()
+        val label = normalize(value)
+        if (value.length < 8 || label.isBlank()) return false
+        if (isRecentAddressHeading(value)) return false
+        val excluded = listOf(
+            "تأیید", "تایید", "مبدأ", "مبدا", "مقصد", "ادامه",
+            "بازگشت", "جستجو", "موقعیت فعلی", "انتخاب روی نقشه"
+        ).map(::normalize)
+        if (excluded.any { label == it || label.startsWith("$it ") }) return false
+        val looksLikeAddress = value.contains('،') || value.contains(',') ||
+            value.contains('-') || label.contains(normalize("خیابان")) ||
+            label.contains(normalize("جاده")) || label.contains(normalize("بلوار")) ||
+            label.contains(normalize("استان")) || label.contains(normalize("شهرستان"))
+        if (!looksLikeAddress) return false
+        // Avoid tapping a parent container that merely wraps several address rows.
+        return node.childCount == 0 || node.isClickable
     }
 
     private fun routeMarkersForAddress(
