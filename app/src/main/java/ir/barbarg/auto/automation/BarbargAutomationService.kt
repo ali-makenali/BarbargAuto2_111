@@ -144,37 +144,25 @@ android.util.Log.i("BarbargAutoService",
         }
 
         if (isLoginScreen(normalizedScreen)) {
-            val loginFill = fillLoginCredentials(nodes, screen)
+            val loginFill = fillLoginCredentials(nodes)
             if (!loginFill.usernameReady) {
-                setStatus("کادر اول کد ملی راننده تکمیل نشد؛ از وارد کردن رمز در کادرهای دیگر جلوگیری شد.",
+                setStatus("کادر کد ملی راننده تکمیل نشد؛ بررسی ورود متوقف است.",
                     "waiting_national_code", screen)
                 return
             }
             if (!loginFill.passwordReady) {
-                setStatus("کادر دوم رمز راننده تکمیل نشد؛ کادر کپچا با رمز پر نمی‌شود.",
+                setStatus("کادر رمز راننده تکمیل نشد؛ بررسی ورود متوقف است.",
                     "waiting_driver_password", screen)
                 return
             }
-            if (!loginFill.captchaReady) {
-                setStatus("کادر سوم کپچا شناسایی شد، اما عبارت ریاضی قابل محاسبه نبود؛ ورود انجام نشد.",
-                    "waiting_captcha", screen)
-                return
-            }
-            if (!prefs.getBoolean("login_clicked", false) &&
-                clickAnyText(nodes, listOf("ورود", "ورود به سامانه", "ورود کاربران"))) {
-                val edit = prefs.edit().putBoolean("login_clicked", true)
-                    .putString("stage", "login_submitted")
-                if (prefs.getBoolean("login_only_requested", false)) {
-                    edit.putBoolean("login_only_requested", false)
-                        .putBoolean("automation_requested", false)
-                }
-                edit.apply()
-                setStatus("کد ملی، رمز راننده و جواب کپچا در کادرهای جداگانه وارد شد؛ دکمه ورود انتخاب شد.",
-                    "login_submitted", screen)
-                return
-            }
-            setStatus("هر سه کادر تکمیل شدند، اما دکمه ورود در ساختار دسترس‌پذیری پیدا نشد.",
-                "login_button_not_found", screen)
+
+            // CAPTCHA is intentionally completed by the user. Never read, solve,
+            // populate, or submit the security challenge automatically.
+            setStatus(
+                "کد ملی و رمز راننده وارد شدند. لطفاً عبارت امنیتی را خودتان وارد کنید و دکمه «ورود» را در اپ رسمی بزنید؛ پس از ورود موفق، ادامه فرایند تشخیص داده می‌شود.",
+                "waiting_manual_captcha_and_login",
+                screen
+            )
             return
         }
 
@@ -1180,7 +1168,7 @@ android.util.Log.i("BarbargAutoService",
             "new_cargo", screen)
     }
 
-    private data class LoginFillResult(val usernameReady: Boolean, val passwordReady: Boolean, val captchaReady: Boolean)
+    private data class LoginFillResult(val usernameReady: Boolean, val passwordReady: Boolean)
 
     private fun readSavedDriverPassword(): String {
         return try {
@@ -1198,15 +1186,15 @@ android.util.Log.i("BarbargAutoService",
     }
 
     private fun fillLoginCredentials(
-        nodes: List<AccessibilityNodeInfo>,
-        screen: String
+        nodes: List<AccessibilityNodeInfo>
     ): LoginFillResult {
         val credentials = getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE)
         val nationalCode = credentials.getString("driver_national_code", "").orEmpty()
         val password = readSavedDriverPassword()
 
-        // Sort editable controls by their actual screen position, not inputType:
-        // the official login form order is national code, driver password, captcha.
+        // The official login form presents national code, password, then CAPTCHA.
+        // Only the first two fields are handled here; the security challenge is
+        // deliberately left for the user to complete in the official app.
         val fields = nodes.filter { it.isVisibleToUser && it.isEditable }.sortedWith(
             compareBy<AccessibilityNodeInfo> {
                 android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
@@ -1214,13 +1202,9 @@ android.util.Log.i("BarbargAutoService",
                 android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
             }
         )
-        if (fields.size < 3 || nationalCode.length != 10 || password.isBlank()) {
-            return LoginFillResult(false, false, false)
+        if (fields.size < 2 || nationalCode.length != 10 || password.isBlank()) {
+            return LoginFillResult(false, false)
         }
-
-        val nationalCodeField = fields[0]
-        val passwordField = fields[1]
-        val captchaField = fields[2]
 
         fun setField(node: AccessibilityNodeInfo, value: String): Boolean {
             if (node.text?.toString()?.trim() == value) return true
@@ -1237,28 +1221,9 @@ android.util.Log.i("BarbargAutoService",
             }
         }
 
-        // Deliberately never infer username/password roles from inputType:
-        // some versions of the official app expose misleading inputType flags.
-        val usernameReady = setField(nationalCodeField, nationalCode)
-        val passwordReady = setField(passwordField, password)
-        val captchaAnswer = solveCaptcha(screen)
-        val captchaReady = captchaAnswer.isNotBlank() && setField(captchaField, captchaAnswer)
-        return LoginFillResult(usernameReady, passwordReady, captchaReady)
-    }
-
-    private fun solveCaptcha(screen:String):String {
-        val pattern=Regex("(\\d{1,3})\\s*([+＋\\-−×x*÷/])\\s*(\\d{1,3})")
-        val match=pattern.find(normalize(screen)) ?: return ""
-        val a=match.groupValues[1].toIntOrNull() ?: return ""
-        val b=match.groupValues[3].toIntOrNull() ?: return ""
-        val result=when(match.groupValues[2]) {
-            "+","＋" -> a+b
-            "-","−" -> a-b
-            "×","x","*" -> a*b
-            "÷","/" -> if(b!=0 && a%b==0) a/b else return ""
-            else -> return ""
-        }
-        return result.toString()
+        val usernameReady = setField(fields[0], nationalCode)
+        val passwordReady = setField(fields[1], password)
+        return LoginFillResult(usernameReady, passwordReady)
     }
 
     /**
