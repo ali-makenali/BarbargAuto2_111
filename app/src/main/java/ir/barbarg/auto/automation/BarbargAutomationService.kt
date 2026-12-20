@@ -90,11 +90,25 @@ class BarbargAutomationService : AccessibilityService() {
 
     private fun processCurrentScreen() {
         if (!prefs.getBoolean("automation_requested", false) && !prefs.getBoolean("login_only_requested", false)) return
-        val root = rootInActiveWindow ?: run {
-            setStatus("صفحه اپ رسمی هنوز آماده خواندن نیست؛ منتظر صفحه بعدی هستم.", "waiting_screen", "")
-            return
-        }
-        if (root.packageName?.toString() != TARGET_PACKAGE) return
+        val activeRoot = rootInActiveWindow
+        // Some official-app screens (including WebView/dialog transitions) do not
+        // expose their content through rootInActiveWindow immediately. Search the
+        // interactive windows for the official package before reporting a wait.
+        val root = activeRoot?.takeIf { it.packageName?.toString() == TARGET_PACKAGE }
+            ?: windows.asSequence()
+                .mapNotNull { window -> try { window.root } catch (_: Exception) { null } }
+                .firstOrNull { candidate -> candidate.packageName?.toString() == TARGET_PACKAGE }
+            ?: run {
+                val activePackage = activeRoot?.packageName?.toString().orEmpty()
+                val message = if (activePackage.isBlank()) {
+                    "پنجره اپ رسمی هنوز در دسترس سرویس نیست؛ صفحه‌های تعاملی را دوباره بررسی می‌کنم."
+                } else {
+                    "پنجره فعال متعلق به «" + activePackage +
+                        "» است؛ منتظر پنجره اپ رسمی بارنامه می‌مانم."
+                }
+                setStatus(message, "waiting_official_window", activePackage)
+                return
+            }
 
         val nodes = ArrayList<AccessibilityNodeInfo>()
         collectNodes(root, nodes, 0)
