@@ -1331,36 +1331,16 @@ android.util.Log.i("BarbargAutoService",
             )
         }
 
-        val captchaAnswer = solveCaptcha(screen)
-        if (captchaAnswer.isBlank()) {
+        // CAPTCHA remains a human verification step. Never calculate or insert
+        // its answer; resume only after the user enters it in the official app.
+        val captchaEnteredByUser = fields[2].text?.toString()?.isNotBlank() == true
+        if (!captchaEnteredByUser) {
             return LoginFillResult(
                 true, true, false,
-                "کادر کپچا شناسایی شد، اما متن چالش قابل خواندن نبود؛ ورود متوقف شد."
-            )
-        }
-        val captchaReady = setField(fields[2], captchaAnswer, true)
-        if (!captchaReady) {
-            return LoginFillResult(
-                true, true, false,
-                "کادر کپچا فرمان ورود پاسخ را نپذیرفت؛ دکمه ورود انتخاب نشد."
+                "کپچای سامانه باید توسط شما در کادر سوم اپ رسمی وارد شود؛ پس از ورود آن، ادامه فرایند انجام می‌شود."
             )
         }
         return LoginFillResult(true, true, true)
-    }
-
-    private fun solveCaptcha(screen:String):String {
-        val pattern=Regex("(\\d{1,3})\\s*([+＋\\-−×x*÷/])\\s*(\\d{1,3})")
-        val match=pattern.find(normalize(screen)) ?: return ""
-        val a=match.groupValues[1].toIntOrNull() ?: return ""
-        val b=match.groupValues[3].toIntOrNull() ?: return ""
-        val result=when(match.groupValues[2]) {
-            "+","＋" -> a+b
-            "-","−" -> a-b
-            "×","x","*" -> a*b
-            "÷","/" -> if(b!=0 && a%b==0) a/b else return ""
-            else -> return ""
-        }
-        return result.toString()
     }
 
     /**
