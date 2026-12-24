@@ -53,6 +53,17 @@ class MainActivity : AppCompatActivity() {
     private val credentialPrefs by lazy { getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE) }
     private val automationPrefs by lazy { getSharedPreferences("barbarg_automation", MODE_PRIVATE) }
 
+    private fun normalizeNationalCode(value: String): String = value
+        .replace('۰', '0').replace('۱', '1').replace('۲', '2')
+        .replace('۳', '3').replace('۴', '4').replace('۵', '5')
+        .replace('۶', '6').replace('۷', '7').replace('۸', '8')
+        .replace('۹', '9')
+        .replace('٠', '0').replace('١', '1').replace('٢', '2')
+        .replace('٣', '3').replace('٤', '4').replace('٥', '5')
+        .replace('٦', '6').replace('٧', '7').replace('٨', '8')
+        .replace('٩', '9')
+        .filter { it in '0'..'9' }
+
     private fun credentialKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val alias = "barname_driver_password_key"
@@ -121,9 +132,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun beginAutomation(payload: String, driverNationalCode: String) {
-        // ⬇️ [DEBUG] لاگ جدید
+        val selectedNationalCode = normalizeNationalCode(driverNationalCode)
+        if (!selectedNationalCode.matches(Regex("\\d{10}"))) {
+            notifyPage(false, "کد ملی راننده انتخاب‌شده معتبر نیست؛ ابتدا اطلاعات همان راننده را ذخیره کنید.")
+            return
+        }
+
         Log.i("BarbargAuto",
             "BEGIN_AUTOMATION payloadLength=${payload.length}; personal payload omitted")
+
+        // The login service reads this value from the credentials store. Persist
+        // the currently selected driver here as well, including Excel-imported drivers.
+        credentialPrefs.edit()
+            .putString("driver_national_code", selectedNationalCode)
+            .apply()
 
         automationPrefs.edit()
             .putString("payload", payload)
@@ -139,12 +161,12 @@ class MainActivity : AppCompatActivity() {
             .putInt("workflow_step", 1)
             .putString("stage", "waiting_accessibility")
             .putString("status", "اطلاعات حمل ذخیره شد؛ در حال آماده‌سازی اتوماسیون اپ رسمی.")
-            .putString("driver_national_code", driverNationalCode)
+            .putString("driver_national_code", selectedNationalCode)
             .apply()
 
         if (isAutomationServiceEnabled()) {
             automationPrefs.edit().putBoolean("pending_launch", false).apply()
-            launchOfficialMobileApp(driverNationalCode)
+            launchOfficialMobileApp(selectedNationalCode)
         } else {
             notifyPage(false, "برای تکمیل خودکار، سرویس «تکمیل خودکار باربرگ» را در صفحه تنظیمات دسترسی‌پذیری فعال کنید؛ پس از بازگشت، اپ رسمی باز می‌شود.")
             openAutomationSettings()
@@ -284,14 +306,15 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun saveDriverCredentials(nationalCode: String, password: String): Boolean {
-            if (!nationalCode.matches(Regex("\\d{10}"))) return false
+            val normalizedCode = normalizeNationalCode(nationalCode)
+            if (!normalizedCode.matches(Regex("\\d{10}"))) return false
             return try {
                 if (password.isNotBlank()) {
                     saveDriverPassword(password)
                 } else if (readDriverPassword().isBlank()) {
                     return false
                 }
-                credentialPrefs.edit().putString("driver_national_code", nationalCode).apply()
+                credentialPrefs.edit().putString("driver_national_code", normalizedCode).apply()
                 true
             } catch (_: Exception) { false }
         }
@@ -340,7 +363,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun connectService(nationalCode: String, mobile: String) {
             runOnUiThread {
-                if (!nationalCode.matches(Regex("\\d{10}"))) {
+                val selectedNationalCode = normalizeNationalCode(nationalCode)
+                if (!selectedNationalCode.matches(Regex("\\d{10}"))) {
                     notifyPage(false, "کد ملی راننده برای شروع نشست خودکار معتبر نیست.")
                     return@runOnUiThread
                 }
@@ -349,13 +373,16 @@ class MainActivity : AppCompatActivity() {
                     openAutomationSettings()
                     return@runOnUiThread
                 }
-                // Start the automation session before opening the official app.
-                // Previously this method only launched the app, leaving automation_requested=false.
+                // Keep the selected driver's national code in both stores:
+                // the session state and the encrypted-credentials store used by login autofill.
+                credentialPrefs.edit()
+                    .putString("driver_national_code", selectedNationalCode)
+                    .apply()
                 // This path is for authentication/list loading only. It must not
                 // launch the issuance workflow with an empty payload.
                 automationPrefs.edit()
                     .putString("payload", "{}")
-                    .putString("driver_national_code", nationalCode)
+                    .putString("driver_national_code", selectedNationalCode)
                     .putBoolean("automation_requested", false)
                     .putBoolean("login_only_requested", true)
                     .putBoolean("pending_launch", false)
@@ -365,7 +392,7 @@ class MainActivity : AppCompatActivity() {
                     .putString("stage", "starting_login_session")
                     .putString("status", "ورود رسمی برای اتصال آغاز شد؛ پس از ورود، صدور با درخواست کامل جداگانه شروع می‌شود.")
                     .apply()
-                launchOfficialMobileApp(nationalCode)
+                launchOfficialMobileApp(selectedNationalCode)
             }
         }
 
