@@ -1260,16 +1260,16 @@ android.util.Log.i("BarbargAutoService",
             .orEmpty()
         val password = readSavedDriverPassword()
 
-        // The official login form order is national code, driver password, captcha.
-        // Keep the visual ordering, but refuse to continue unless all three inputs
-        // are present and the national-code write is confirmed first.
-        val fields = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isEditable }.sortedWith(
-            compareBy<AccessibilityNodeInfo> {
-                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
-            }.thenBy {
-                android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
-            }
-        )
+        // Prefer semantic labels/hints for the national-code and password fields.
+        // Fall back to the official visual order only when the app exposes no labels.
+        val fields = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isEditable }
+            .sortedWith(
+                compareBy<AccessibilityNodeInfo> {
+                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
+                }.thenBy {
+                    android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
+                }
+            )
 
         if (nationalCode.length != 10) {
             return LoginFillResult(
@@ -1284,10 +1284,102 @@ android.util.Log.i("BarbargAutoService",
             )
         }
 
+        fun fieldMetadata(node: AccessibilityNodeInfo): String {
+            val parts = mutableListOf<String>()
+            fun addMetadata(item: AccessibilityNodeInfo?) {
+                if (item == null) return
+                try { item.text?.toString()?.takeIf { it.isNotBlank() }?.let(parts::add) } catch (_: Exception) { }
+                try { item.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let(parts::add) } catch (_: Exception) { }
+                try { item.viewIdResourceName?.takeIf { it.isNotBlank() }?.let(parts::add) } catch (_: Exception) { }
+                if (Build.VERSION.SDK_INT >= 26) {
+                    try { item.hintText?.toString()?.takeIf { it.isNotBlank() }?.let(parts::add) } catch (_: Exception) { }
+                }
+            }
+
+            addMetadata(node)
+            var parent = try { node.parent } catch (_: Exception) { null }
+            var depth = 0
+            while (parent != null && depth < 2) {
+                addMetadata(parent)
+                // Nearby labels are often exposed as siblings of the EditText.
+                // Keep this bounded so unrelated page text is not used as a label.
+                if (parent.childCount in 1..14) {
+                    for (index in 0 until parent.childCount) {
+                        val sibling = try { parent.getChild(index) } catch (_: Exception) { null }
+                        if (sibling != null && sibling !== node && !sibling.isEditable) {
+                            addMetadata(sibling)
+                        }
+                    }
+                }
+                parent = try { parent.parent } catch (_: Exception) { null }
+                depth++
+            }
+            return normalize(parts.joinToString(" "))
+        }
+
+        fun isNationalCodeField(node: AccessibilityNodeInfo): Boolean {
+            val label = fieldMetadata(node)
+            return listOf(
+                "کد ملی", "کدملی", "شماره ملی", "national code",
+                "national_code", "nationalcode", "national id", "national_id"
+            ).any { label.contains(normalize(it)) }
+        }
+
+        fun isPasswordField(node: AccessibilityNodeInfo): Boolean {
+            val label = fieldMetadata(node)
+            if (listOf("رمز", "کلمه عبور", "password", "passcode").any { label.contains(normalize(it)) }) {
+                return true
+            }
+            val variation = node.inputType and android.text.InputType.TYPE_MASK_VARIATION
+            return variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+
+        val nationalIndex = fields.indexOfFirst(::isNationalCodeField).let { if (it >= 0) it else 0 }
+        val nationalField = fields[nationalIndex]
+        val remainingFields = fields.filterIndexed { index, _ -> index != nationalIndex }
+        val passwordField = remainingFields.firstOrNull(::isPasswordField) ?: remainingFields.firstOrNull()
+        val captchaField = remainingFields.firstOrNull { it !== passwordField }
+
+        if (passwordField == null || captchaField == null) {
+            return LoginFillResult(
+                false, false, false,
+                "کادرهای کد ملی، رمز و کپچا به‌صورت جداگانه قابل تفکیک نیستند؛ ورود متوقف شد تا اطلاعات در فیلد اشتباه نوشته نشود."
+            )
+        }
+
+        fun findFreshEquivalent(previous: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            val root = rootInActiveWindow ?: return null
+            val latest = mutableListOf<AccessibilityNodeInfo>()
+            collectNodes(root, latest, 0)
+            val editable = latest.filter { it.isVisibleToUser && it.isEnabled && it.isEditable }
+            val oldId = try { previous.viewIdResourceName.orEmpty() } catch (_: Exception) { "" }
+            if (oldId.isNotBlank()) {
+                editable.firstOrNull {
+                    try { it.viewIdResourceName == oldId } catch (_: Exception) { false }
+                }?.let { return it }
+            }
+
+            val oldRect = android.graphics.Rect()
+            try { previous.getBoundsInScreen(oldRect) } catch (_: Exception) { return null }
+            if (oldRect.width() <= 0 || oldRect.height() <= 0) return null
+            return editable.minByOrNull { candidate ->
+                val rect = android.graphics.Rect()
+                candidate.getBoundsInScreen(rect)
+                kotlin.math.abs(rect.centerX() - oldRect.centerX()) +
+                    kotlin.math.abs(rect.centerY() - oldRect.centerY())
+            }
+        }
+
         fun setField(node: AccessibilityNodeInfo, value: String, verifyVisibleText: Boolean): Boolean {
             val expectedDigits = digitsOnlyNationalCode(value)
-            val current = node.text?.toString().orEmpty()
-            if (verifyVisibleText && digitsOnlyNationalCode(current) == expectedDigits) return true
+            fun matches(candidate: AccessibilityNodeInfo): Boolean =
+                digitsOnlyNationalCode(candidate.text?.toString().orEmpty()) == expectedDigits
+
+            try { node.refresh() } catch (_: Exception) { }
+            if (verifyVisibleText && matches(node)) return true
 
             val args = Bundle().apply {
                 putCharSequence(
@@ -1295,25 +1387,47 @@ android.util.Log.i("BarbargAutoService",
                     value
                 )
             }
-            return try {
-                if (!node.isFocused) {
-                    try { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Exception) { }
+
+            var target = node
+            var applied = false
+            try {
+                if (!target.isFocused) target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                applied = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+
+                // Some versions of the official app expose an editable WebView node
+                // before it is actually focused. Click/focus once and retry that same field.
+                if (!applied) {
+                    try { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { }
+                    try { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Exception) { }
+                    applied = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
-                val applied = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                if (!applied) return false
-                if (!verifyVisibleText) return true
-                try { node.refresh() } catch (_: Exception) { }
-                digitsOnlyNationalCode(node.text?.toString().orEmpty()) == expectedDigits
             } catch (_: Exception) {
-                false
+                applied = false
             }
+
+            if (!applied) {
+                target = findFreshEquivalent(node) ?: return false
+                try { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Exception) { }
+                applied = try { target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) } catch (_: Exception) { false }
+            }
+            if (!applied) return false
+            if (!verifyVisibleText) return true
+
+            try { target.refresh() } catch (_: Exception) { }
+            if (matches(target)) return true
+
+            // Re-read the active accessibility tree; the original node may be stale
+            // after ACTION_SET_TEXT even though the official app accepted the input.
+            val fresh = findFreshEquivalent(target) ?: return false
+            try { fresh.refresh() } catch (_: Exception) { }
+            return matches(fresh)
         }
 
-        val nationalCodeReady = setField(fields[0], nationalCode, true)
+        val nationalCodeReady = setField(nationalField, nationalCode, true)
         if (!nationalCodeReady) {
             return LoginFillResult(
                 false, false, false,
-                "کادر اول اپ رسمی فرمان ورود کد ملی را نپذیرفت؛ رمز در هیچ کادر دیگری وارد نشد."
+                "کادر کد ملی در اپ رسمی شناسایی شد اما مقدار واردشده در صفحه تأیید نشد؛ رمز در کادرهای دیگر وارد نشد."
             )
         }
 
@@ -1323,17 +1437,17 @@ android.util.Log.i("BarbargAutoService",
                 "رمز مشترک راننده در حافظه امن برنامه پیدا نشد؛ رمز را یک‌بار در بخش اطلاعات راننده ذخیره کنید."
             )
         }
-        val passwordReady = setField(fields[1], password, false)
+        val passwordReady = setField(passwordField, password, false)
         if (!passwordReady) {
             return LoginFillResult(
                 true, false, false,
-                "کادر دوم اپ رسمی فرمان ورود رمز راننده را نپذیرفت؛ کپچا و دکمه ورود اجرا نشدند."
+                "کادر رمز راننده فرمان ورود را نپذیرفت؛ کپچا و دکمه ورود اجرا نشدند."
             )
         }
 
         // CAPTCHA remains a human verification step. Never calculate or insert
         // its answer; resume only after the user enters it in the official app.
-        val captchaEnteredByUser = fields[2].text?.toString()?.isNotBlank() == true
+        val captchaEnteredByUser = captchaField.text?.toString()?.isNotBlank() == true
         if (!captchaEnteredByUser) {
             return LoginFillResult(
                 true, true, false,
