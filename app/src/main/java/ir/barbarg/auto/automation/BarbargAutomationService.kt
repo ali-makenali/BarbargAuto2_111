@@ -146,18 +146,21 @@ android.util.Log.i("BarbargAutoService",
         if (isLoginScreen(normalizedScreen)) {
             val loginFill = fillLoginCredentials(nodes, screen)
             if (!loginFill.usernameReady) {
-                setStatus("کادر اول کد ملی راننده تکمیل نشد؛ از وارد کردن رمز در کادرهای دیگر جلوگیری شد.",
-                    "waiting_national_code", screen)
+                setStatus(loginFill.message.ifBlank {
+                    "کادر کد ملی راننده تکمیل نشد؛ اطلاعات ورود در کادرهای دیگر وارد نمی‌شود."
+                }, "waiting_national_code", screen)
                 return
             }
             if (!loginFill.passwordReady) {
-                setStatus("کادر دوم رمز راننده تکمیل نشد؛ کادر کپچا با رمز پر نمی‌شود.",
-                    "waiting_driver_password", screen)
+                setStatus(loginFill.message.ifBlank {
+                    "کادر رمز راننده تکمیل نشد؛ ورود متوقف شد."
+                }, "waiting_driver_password", screen)
                 return
             }
             if (!loginFill.captchaReady) {
-                setStatus("کادر سوم کپچا شناسایی شد، اما عبارت ریاضی قابل محاسبه نبود؛ ورود انجام نشد.",
-                    "waiting_captcha", screen)
+                setStatus(loginFill.message.ifBlank {
+                    "کادر کپچا تکمیل نشد؛ ورود انجام نشد."
+                }, "waiting_captcha", screen)
                 return
             }
             if (!prefs.getBoolean("login_clicked", false) &&
@@ -1210,7 +1213,23 @@ android.util.Log.i("BarbargAutoService",
             "new_cargo", screen)
     }
 
-    private data class LoginFillResult(val usernameReady: Boolean, val passwordReady: Boolean, val captchaReady: Boolean)
+    private data class LoginFillResult(
+        val usernameReady: Boolean,
+        val passwordReady: Boolean,
+        val captchaReady: Boolean,
+        val message: String = ""
+    )
+
+    private fun digitsOnlyNationalCode(value: String): String = value
+        .replace('۰', '0').replace('۱', '1').replace('۲', '2')
+        .replace('۳', '3').replace('۴', '4').replace('۵', '5')
+        .replace('۶', '6').replace('۷', '7').replace('۸', '8')
+        .replace('۹', '9')
+        .replace('٠', '0').replace('١', '1').replace('٢', '2')
+        .replace('٣', '3').replace('٤', '4').replace('٥', '5')
+        .replace('٦', '6').replace('٧', '7').replace('٨', '8')
+        .replace('٩', '9')
+        .filter { it in '0'..'9' }
 
     private fun readSavedDriverPassword(): String {
         return try {
@@ -1232,28 +1251,44 @@ android.util.Log.i("BarbargAutoService",
         screen: String
     ): LoginFillResult {
         val credentials = getSharedPreferences("barbarg_driver_credentials", MODE_PRIVATE)
-        val nationalCode = credentials.getString("driver_national_code", "").orEmpty()
+        val nationalCode = listOf(
+            credentials.getString("driver_national_code", "").orEmpty(),
+            prefs.getString("driver_national_code", "").orEmpty()
+        ).asSequence()
+            .map(::digitsOnlyNationalCode)
+            .firstOrNull { it.length == 10 }
+            .orEmpty()
         val password = readSavedDriverPassword()
 
-        // Sort editable controls by their actual screen position, not inputType:
-        // the official login form order is national code, driver password, captcha.
-        val fields = nodes.filter { it.isVisibleToUser && it.isEditable }.sortedWith(
+        // The official login form order is national code, driver password, captcha.
+        // Keep the visual ordering, but refuse to continue unless all three inputs
+        // are present and the national-code write is confirmed first.
+        val fields = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isEditable }.sortedWith(
             compareBy<AccessibilityNodeInfo> {
                 android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.top
             }.thenBy {
                 android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }.left
             }
         )
-        if (fields.size < 3 || nationalCode.length != 10 || password.isBlank()) {
-            return LoginFillResult(false, false, false)
+
+        if (nationalCode.length != 10) {
+            return LoginFillResult(
+                false, false, false,
+                "کد ملی راننده انتخاب‌شده در نشست ورود پیدا نشد یا ۱۰ رقم نیست؛ کد ملی راننده را در داشبورد بررسی کنید."
+            )
+        }
+        if (fields.size < 3) {
+            return LoginFillResult(
+                false, false, false,
+                "سه کادر جداگانه کد ملی، رمز و کپچا در اپ رسمی شناسایی نشدند (کادرهای قابل ویرایش: ${fields.size})؛ ورود تا شناسایی دقیق متوقف شد."
+            )
         }
 
-        val nationalCodeField = fields[0]
-        val passwordField = fields[1]
-        val captchaField = fields[2]
+        fun setField(node: AccessibilityNodeInfo, value: String, verifyVisibleText: Boolean): Boolean {
+            val expectedDigits = digitsOnlyNationalCode(value)
+            val current = node.text?.toString().orEmpty()
+            if (verifyVisibleText && digitsOnlyNationalCode(current) == expectedDigits) return true
 
-        fun setField(node: AccessibilityNodeInfo, value: String): Boolean {
-            if (node.text?.toString()?.trim() == value) return true
             val args = Bundle().apply {
                 putCharSequence(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
@@ -1261,19 +1296,56 @@ android.util.Log.i("BarbargAutoService",
                 )
             }
             return try {
-                node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                if (!node.isFocused) {
+                    try { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Exception) { }
+                }
+                val applied = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                if (!applied) return false
+                if (!verifyVisibleText) return true
+                try { node.refresh() } catch (_: Exception) { }
+                digitsOnlyNationalCode(node.text?.toString().orEmpty()) == expectedDigits
             } catch (_: Exception) {
                 false
             }
         }
 
-        // Deliberately never infer username/password roles from inputType:
-        // some versions of the official app expose misleading inputType flags.
-        val usernameReady = setField(nationalCodeField, nationalCode)
-        val passwordReady = setField(passwordField, password)
+        val nationalCodeReady = setField(fields[0], nationalCode, true)
+        if (!nationalCodeReady) {
+            return LoginFillResult(
+                false, false, false,
+                "کادر اول اپ رسمی فرمان ورود کد ملی را نپذیرفت؛ رمز در هیچ کادر دیگری وارد نشد."
+            )
+        }
+
+        if (password.isBlank()) {
+            return LoginFillResult(
+                true, false, false,
+                "رمز مشترک راننده در حافظه امن برنامه پیدا نشد؛ رمز را یک‌بار در بخش اطلاعات راننده ذخیره کنید."
+            )
+        }
+        val passwordReady = setField(fields[1], password, false)
+        if (!passwordReady) {
+            return LoginFillResult(
+                true, false, false,
+                "کادر دوم اپ رسمی فرمان ورود رمز راننده را نپذیرفت؛ کپچا و دکمه ورود اجرا نشدند."
+            )
+        }
+
         val captchaAnswer = solveCaptcha(screen)
-        val captchaReady = captchaAnswer.isNotBlank() && setField(captchaField, captchaAnswer)
-        return LoginFillResult(usernameReady, passwordReady, captchaReady)
+        if (captchaAnswer.isBlank()) {
+            return LoginFillResult(
+                true, true, false,
+                "کادر کپچا شناسایی شد، اما متن چالش قابل خواندن نبود؛ ورود متوقف شد."
+            )
+        }
+        val captchaReady = setField(fields[2], captchaAnswer, true)
+        if (!captchaReady) {
+            return LoginFillResult(
+                true, true, false,
+                "کادر کپچا فرمان ورود پاسخ را نپذیرفت؛ دکمه ورود انتخاب نشد."
+            )
+        }
+        return LoginFillResult(true, true, true)
     }
 
     private fun solveCaptcha(screen:String):String {
