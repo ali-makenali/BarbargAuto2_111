@@ -899,12 +899,20 @@ android.util.Log.i("BarbargAutoService",
                     prefs.edit().putBoolean("post_cargo_no_thanks_waiting", true).apply()
                     setStatus("گزینه «نه متشکرم» شماره " + (dismissedCount + 1) +
                         " انتخاب شد؛ منتظر تغییر صفحه هستم.", "post_cargo_no_thanks_clicked", screen)
-                } else {
-                    setStatus("منتظر صفحه اختیاری " + (dismissedCount + 1) +
-                        " و گزینه دقیق «نه متشکرم» هستم؛ انتخاب آدرس هنوز شروع نمی‌شود.",
-                        "waiting_post_cargo_no_thanks_" + (dismissedCount + 1), screen)
+                    return
                 }
-                return
+
+                // Optional prompts are not guaranteed to appear in every official-app
+                // session/version. Never deadlock the route flow merely because this
+                // optional button is absent. If the route picker is already visible,
+                // continue directly to recent-address selection; otherwise let the
+                // dedicated address-screen detector below report what is missing.
+                if (routeMarkersForAddress(nodes, normalizedScreen, true)) {
+                    prefs.edit().putInt("post_cargo_no_thanks_count", 2)
+                        .putBoolean("post_cargo_no_thanks_waiting", false).apply()
+                    setStatus("صفحه انتخاب آدرس مبدأ شناسایی شد؛ گزینه‌های اختیاری در این نشست نمایش داده نشدند و انتخاب آدرس‌های اخیر آغاز می‌شود.",
+                        "optional_prompts_skipped_route_picker_detected", screen)
+                }
             }
         }
 
