@@ -961,9 +961,17 @@ android.util.Log.i("BarbargAutoService",
             } else {
                 listOf("تأیید مقصد", "تایید مقصد")
             }
+            // The map screen may expose the button label with punctuation,
+            // a prefix/suffix, or extra accessibility text (for example a colon).
+            // Exact equality can therefore hide a visibly rendered confirmation
+            // button and leave the workflow stuck on the map preview.
+            val normalizedConfirmLabels = confirmLabels.map(::normalize)
             val confirmVisible = nodes.any { node ->
-                node.isVisibleToUser && node.isEnabled &&
-                    normalize(nodeText(node)).trim() in confirmLabels.map(::normalize)
+                if (!node.isVisibleToUser || !node.isEnabled) return@any false
+                val label = normalize(nodeText(node)).trim()
+                normalizedConfirmLabels.any { expected ->
+                    label == expected || label.contains(expected)
+                }
             }
             if (!confirmVisible || !clickAnyText(nodes, confirmLabels)) {
                 setStatus("آدرس " + routeCaption + " انتخاب شده است؛ منتظر دکمه اختصاصی «" +
