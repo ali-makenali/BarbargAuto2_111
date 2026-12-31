@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مدیریت باربرگ</title>
+<style>
+:root{font-family:Tahoma,Arial,sans-serif;color:#172033;background:#f4f6fa}*{box-sizing:border-box}body{margin:0;padding:20px}.wrap{max-width:1100px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.muted{color:#64748b}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}.card,section{background:white;border:1px solid #e2e8f0;border-radius:12px;padding:16px}.num{font-size:28px;font-weight:bold;margin-top:8px}button,input{font:inherit;border:1px solid #cbd5e1;border-radius:8px;padding:10px}button{background:#172554;color:white;cursor:pointer;margin:4px}button.secondary{background:white;color:#172554}.actions{display:flex;gap:6px;flex-wrap:wrap}table{width:100%;border-collapse:collapse;margin-top:10px}td,th{text-align:right;border-bottom:1px solid #e2e8f0;padding:10px;font-size:14px}section{margin:14px 0;overflow:auto}.notice{padding:12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;margin:16px 0}#status{white-space:pre-wrap}
+</style></head>
+<body><div class="wrap">
+<header><div><h2>سامانه مدیریت باربرگ</h2><div class="muted">پنل مدیریتی آزمایشی — بدون اتصال صدور واقعی</div></div><div class="actions"><button class="secondary" onclick="refreshAll()">بروزرسانی</button><button onclick="runNow()">اجرای آزمایشی</button><button class="secondary" onclick="toggleScheduler('pause')">توقف زمان‌بندی</button><button class="secondary" onclick="toggleScheduler('resume')">ادامه زمان‌بندی</button></div></header>
+<div class="notice">حالت آزمایشی فعال است. این پنل هیچ باربرگ واقعی صادر نمی‌کند و فقط اطلاعات و اعتبارسنجی اولیه را مدیریت می‌کند.</div>
+<div class="grid" id="stats"></div><div id="status" class="muted"></div>
+<section><h3>رانندگان</h3><table id="drivers"><thead><tr><th>نام</th><th>کد ملی</th><th>موبایل</th><th>وضعیت</th></tr></thead><tbody></tbody></table></section>
+<section><h3>خودروها</h3><table id="vehicles"><thead><tr><th>پلاک</th><th>نوع</th><th>ظرفیت (تن)</th><th>راننده</th><th>وضعیت</th></tr></thead><tbody></tbody></table></section>
+<section><h3>بارهای ثبت‌شده</h3><table id="loads"><thead><tr><th>شناسه</th><th>مبدأ</th><th>مقصد</th><th>وزن</th><th>تأیید مدیر</th></tr></thead><tbody></tbody></table></section>
+<section><h3>تاریخچه عملیات</h3><table id="issuances"><thead><tr><th>شناسه</th><th>بار</th><th>وضعیت</th><th>پیام</th><th>زمان</th></tr></thead><tbody></tbody></table></section>
+</div>
+<script>
+const $=s=>document.querySelector(s);let token=sessionStorage.getItem('adminToken')||prompt('توکن مدیر را وارد کنید');if(token)sessionStorage.setItem('adminToken',token);
+async function api(path,method='GET'){const r=await fetch(path,{method,headers:{Authorization:'Bearer '+(sessionStorage.getItem('adminToken')||'')}});if(!r.ok)throw new Error('خطای API: '+r.status);return r.json()}
+function cell(v){return String(v??'—').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function rows(id,data,cols){$('#'+id+' tbody').innerHTML=data.map(x=>'<tr>'+cols.map(c=>'<td>'+cell(c(x))+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="'+cols.length+'">داده‌ای ثبت نشده است</td></tr>'}
+async function refreshAll(){try{const [s,d,v,l,i]=await Promise.all([api('/dashboard'),api('/drivers'),api('/vehicles'),api('/loads'),api('/issuances')]);$('#stats').innerHTML=[['رانندگان',s.drivers],['خودروها',s.vehicles],['بارها',s.loads],['شبیه‌سازی‌شده',s.simulated],['موفق واقعی',s.successful],['ناموفق',s.failed]].map(([k,n])=>'<div class="card"><div class="muted">'+k+'</div><div class="num">'+n+'</div></div>').join('');rows('drivers',d,[x=>x.full_name,x=>x.national_code,x=>x.mobile,x=>x.active?'فعال':'غیرفعال']);rows('vehicles',v,[x=>x.plate,x=>x.vehicle_type,x=>x.capacity_tons,x=>x.driver_id,x=>x.active?'فعال':'غیرفعال']);rows('loads',l,[x=>x.id,x=>x.origin,x=>x.destination,x=>x.weight_tons,x=>x.approved_by_manager?'بله':'خیر']);rows('issuances',i,[x=>x.id,x=>x.load_id,x=>x.status,x=>x.message,x=>x.created_at]);$('#status').textContent='حالت: '+s.mode+' | فاصله اجرا: '+s.next_run_interval_minutes+' دقیقه'}catch(e){$('#status').textContent=e.message}}
+async function runNow(){try{const r=await api('/scheduler/run-now','POST');$('#status').textContent=JSON.stringify(r);refreshAll()}catch(e){$('#status').textContent=e.message}}
+async function toggleScheduler(a){try{await api('/scheduler/'+a,'POST');$('#status').textContent='درخواست انجام شد: '+a}catch(e){$('#status').textContent=e.message}}
+refreshAll();
+</script></body></html>
