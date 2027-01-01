@@ -107,6 +107,8 @@ class MainActivity : AppCompatActivity() {
         localDb = LocalDatabase(this)
         supabaseSession = SupabaseSession(this)
         lastTraceCode = localDb.latestIssuedTrace()
+        // Restore/publish this installation's owner-scoped records for Telegram pairing and cloud backup.
+        syncExistingLocalData()
         // داشبورد بدون ورود داخلی اجرا می‌شود؛ ورود رسمی از صفحه سامانه انجام می‌شود.
         openDashboard()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -367,7 +369,9 @@ class MainActivity : AppCompatActivity() {
         fun saveLocalRecord(type: String, key: String, json: String): Boolean {
             return try {
                 val record = JSONObject(json)
-                localDb.put(type, key, record)
+                val saved = localDb.put(type, key, record)
+                if (saved) syncLocalRecord(type, key, record)
+                saved
             } catch (_: Exception) { false }
         }
 
@@ -549,6 +553,8 @@ class MainActivity : AppCompatActivity() {
             val imported = contentResolver.openInputStream(uri)?.use { ExcelWorkbook.read(it) } ?: error("امکان خواندن فایل انتخاب‌شده وجود ندارد.")
             var saved = 0
             imported.forEach { record -> if (localDb.put(record.type, record.key, record.data)) saved++ }
+            // Imported records must be pushed to the same owner-scoped cloud store as manually saved records.
+            syncExistingLocalData()
             dashboard?.post { dashboard?.evaluateJavascript("window.load && window.load(); window.refreshCounts && window.refreshCounts();", null) }
             notifyExcel(true, "ورود Excel انجام شد؛ رکوردهای ذخیره‌شده: " + saved)
         } catch (e: Exception) { notifyExcel(false, "ورود فایل Excel ناموفق بود: " + (e.message ?: "فایل یا ساختار آن معتبر نیست.")) }
