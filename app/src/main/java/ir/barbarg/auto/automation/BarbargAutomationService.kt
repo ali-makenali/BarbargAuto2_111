@@ -1353,16 +1353,41 @@ android.util.Log.i("BarbargAutoService",
                 variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
 
-        val nationalIndex = fields.indexOfFirst(::isNationalCodeField).let { if (it >= 0) it else 0 }
-        val nationalField = fields[nationalIndex]
-        val remainingFields = fields.filterIndexed { index, _ -> index != nationalIndex }
-        val passwordField = remainingFields.firstOrNull(::isPasswordField) ?: remainingFields.firstOrNull()
-        val captchaField = remainingFields.firstOrNull { it !== passwordField }
+        val nationalMatches = fields.filter(::isNationalCodeField)
+        val nationalField = when {
+            nationalMatches.size == 1 -> nationalMatches.first()
+            nationalMatches.isEmpty() && fields.size == 3 -> fields.first()
+            else -> return LoginFillResult(
+                false, false, false,
+                "کادر کد ملی به‌صورت یکتا شناسایی نشد؛ برای جلوگیری از جابه‌جایی اطلاعات، ورود متوقف شد."
+            )
+        }
+        val remainingFields = fields.filterNot { it === nationalField }
+        val passwordMatches = remainingFields.filter(::isPasswordField)
+        val passwordField = when {
+            passwordMatches.size == 1 -> passwordMatches.first()
+            passwordMatches.isEmpty() && fields.size == 3 -> remainingFields.firstOrNull()
+            else -> null
+        }
+        val captchaMatches = remainingFields.filter { candidate ->
+            if (candidate === passwordField) return@filter false
+            val label = fieldMetadata(candidate)
+            listOf(
+                "کپچا", "captcha", "security code", "verification code",
+                "عبارت امنیتی", "حاصل جمع", "حاصل‌جمع"
+            ).any { label.contains(normalize(it)) }
+        }
+        val captchaField = when {
+            captchaMatches.size == 1 -> captchaMatches.first()
+            captchaMatches.isEmpty() && fields.size == 3 ->
+                remainingFields.firstOrNull { it !== passwordField }
+            else -> null
+        }
 
-        if (passwordField == null || captchaField == null) {
+        if (passwordField == null || captchaField == null || passwordField === captchaField) {
             return LoginFillResult(
                 false, false, false,
-                "کادرهای کد ملی، رمز و کپچا به‌صورت جداگانه قابل تفکیک نیستند؛ ورود متوقف شد تا اطلاعات در فیلد اشتباه نوشته نشود."
+                "کادرهای کد ملی، رمز و کپچا به‌صورت یکتا قابل تفکیک نیستند؛ ورود متوقف شد تا اطلاعات در فیلد اشتباه نوشته نشود."
             )
         }
 
